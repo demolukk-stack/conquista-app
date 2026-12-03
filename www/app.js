@@ -140,18 +140,51 @@ function project(p, s){
 }
 
 /* ---------- calles reales (OpenStreetMap): cada tramo entre esquinas = una cuadra ---------- */
+// Pide a dos servidores de Overpass: arranca con uno y, si en 4 s no respondió, larga el otro; gana el primero.
+function overpass(q){
+  return new Promise((resolve, reject) => {
+    let done = false, fails = 0, started = 0;
+    const go = url => {
+      started++;
+      const ctl = window.AbortController ? new AbortController() : null;
+      const kill = setTimeout(() => ctl && ctl.abort(), 30000);
+      fetch(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ctl && ctl.signal})
+        .then(r => { if(!r.ok) throw new Error('Overpass ' + r.status); return r.json(); })
+        .then(d => { clearTimeout(kill); if(!done){ done = true; resolve(d); } })
+        .catch(e => { clearTimeout(kill); fails++; LOGF('overpass ' + url.split('/')[2] + ': ' + e.message); if(!done && fails >= OVERPASS.length) reject(e); else if(!done && started < OVERPASS.length) go(OVERPASS[started]); });
+    };
+    go(OVERPASS[0]);
+    setTimeout(() => { if(!done && started < OVERPASS.length) go(OVERPASS[started]); }, 4000);
+  });
+}
+// Caché de calles en el celular: abrir la app en una zona ya visitada es instantáneo (dura 14 días)
+const STREETS_KEY = 'cq_streets_v1';
+function cachedStreets(c){
+  try{
+    const all = JSON.parse(localStorage.getItem(STREETS_KEY) || '[]');
+    const hit = all.find(a => dist(a.c, c) < CFG.FETCH_RADIUS_M*0.3 && Date.now() - a.t < 14*86400000);
+    return hit ? hit.segs.map(([id, name, coords]) => makeSeg(id, coords, name)) : null;
+  }catch(e){ return null; }
+}
+function saveStreets(c, segs){
+  try{
+    let all = JSON.parse(localStorage.getItem(STREETS_KEY) || '[]').filter(a => dist(a.c, c) > CFG.FETCH_RADIUS_M*0.3);
+    all.unshift({c, t:Date.now(), segs:segs.map(s => [s.id, s.name, s.coords.map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)])])});
+    localStorage.setItem(STREETS_KEY, JSON.stringify(all.slice(0, 8)));
+  }catch(e){ LOGF('caché de calles: ' + e.message); }
+}
+async function getStreets(c){
+  const t0 = Date.now(), hit = cachedStreets(c);
+  if(hit){ LOGF(`calles: ${hit.length} desde el celular (${Date.now() - t0} ms)`); return hit; }
+  const segs = await fetchStreets(c);
+  LOGF(`calles: ${segs.length} desde OpenStreetMap (${((Date.now() - t0)/1000).toFixed(1)} s)`);
+  saveStreets(c, segs);
+  return segs;
+}
 async function fetchStreets(c){
   const R = CFG.FETCH_RADIUS_M;
   const q = `[out:json][timeout:25];way["highway"~"^(${HIGHWAYS})$"](around:${R},${c[0]},${c[1]});out body geom;`;
-  let data, lastErr;
-  for(const url of OVERPASS){
-    try{
-      const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-      if(!r.ok) throw new Error('Overpass '+r.status);
-      data = await r.json(); break;
-    }catch(e){ lastErr = e; }
-  }
-  if(!data) throw lastErr;
+  const data = await overpass(q);
   const ways = data.elements.filter(e => e.type==='way' && e.geometry && e.nodes);
   const count = new Map();
   for(const w of ways) for(const n of new Set(w.nodes)) count.set(n, (count.get(n)||0)+1);
@@ -336,6 +369,8 @@ const store = DEMO ? new LocalStore() : new SupaStore();
 const S = {me:null, segs:new Map(), owners:new Map(), cover:new Map(), places:new Map(), opened:new Set(), pos:null, last:null, walking:false,
   fetching:false, fetchCenter:null, nextFetch:0, pend:{m:0,steps:0}, session:null, cur:null, sim:false, simTarget:null, followed:false, wake:null,
   day:today(), lvQueue:[], rate:1500, defs:new Map(), planting:null};
+S.ready = new Promise(res => { S.readyRes = res; });
+const T0 = Date.now();
 
 /* ---------- mapa ---------- */
 const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEFAULT_CENTER, 16);
@@ -508,7 +543,7 @@ async function maybeFetch(p){
   if(S.fetchCenter && dist(S.fetchCenter, p) < CFG.FETCH_RADIUS_M*0.45) return;
   S.fetching = true; status('Cargando las cuadras de la zona…');
   try{
-    const segs = await fetchStreets(p);
+    const segs = await getStreets(p);
     S.fetchCenter = p;
     const fresh = segs.filter(s => !S.segs.has(s.id));
     for(const s of fresh){
@@ -519,6 +554,7 @@ async function maybeFetch(p){
     }
     if(fresh.length){
       const bb = [Math.min(...fresh.map(s=>s.bb[0])), Math.min(...fresh.map(s=>s.bb[1])), Math.max(...fresh.map(s=>s.bb[2])), Math.max(...fresh.map(s=>s.bb[3]))];
+      await S.ready;
       for(const o of await store.loadBlocks(fresh, bb)) setOwner(o, false);
       loadDefenders();
       addDailyChests(fresh);
@@ -534,11 +570,16 @@ async function maybeFetch(p){
 /* ---------- GPS y conquista ---------- */
 function onFix(lat, lon, acc, ts){
   const p = [lat, lon];
-  if(acc > CFG.MAX_ACC_M){ status(`GPS impreciso (±${Math.round(acc)} m), esperando mejor señal…`); return; }
+  if(!S.firstFix){ S.firstFix = true; LOGF(`GPS: primera ubicación a los ${((Date.now() - T0)/1000).toFixed(1)} s (±${Math.round(acc)} m)`); }
+  if(acc > CFG.MAX_ACC_M){
+    if(acc < 3000){ if(!S.followed){ map.setView(p, 16); S.followed = true; } maybeFetch(p); }
+    status(`GPS impreciso (±${Math.round(acc)} m), esperando mejor señal…`); return;
+  }
   S.pos = p; S.fixAt = Date.now();
+  if(Date.now() - (S.savedPosAt || 0) > 30000){ S.savedPosAt = Date.now(); try{ localStorage.setItem('cq_lastpos', JSON.stringify(p)); }catch(e){} }
   meDot.setLatLng(p); accCircle.setLatLng(p).setRadius(acc);
   if(!map.hasLayer(meDot)){ accCircle.addTo(map); meDot.addTo(map); }
-  if(!S.followed){ map.setView(p, 17); S.followed = true; }
+  if(!S.followed || !S.preciseOnce){ map.setView(p, 17); S.followed = true; S.preciseOnce = true; }
   else if(S.walking && !map.getBounds().pad(-0.25).contains(p)) map.panTo(p);
   maybeFetch(p);
   if(!S.walking){ S.last = null; return; }
@@ -1002,6 +1043,8 @@ $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('T
   try{ const st = Number(localStorage.getItem('cuadras_stride')); if(st) CFG.STRIDE_M = st; }catch(e){}
   $('#demo').hidden = !DEMO;
   let r;
+  try{ const lp = JSON.parse(localStorage.getItem('cq_lastpos')); if(lp && lp.length === 2){ map.setView(lp, 17); maybeFetch(lp); } }catch(e){}
+  if(!VIEW) startGPS();
   status('Conectando…');
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('el servidor no respondió en 20 s')), 20000));
   try{ r = await Promise.race([VIEW ? store.me() : store.init(), timeout]); }
@@ -1011,6 +1054,7 @@ $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('T
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
     m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0};
+  S.readyRes(); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
   hud();
   store.subscribe(o => setOwner(o, true));
   loadProducts();
@@ -1033,6 +1077,6 @@ $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('T
       <button class="close" data-close id="wok">¡Vamos!</button>`);
     $('#wok').addEventListener('click', () => { try{ localStorage.setItem('conquista_welcome', '1'); }catch(e){} if(!(S.me.avatar && S.me.avatar.cls)) setTimeout(() => showClassPicker(true), 60); });
   }else if(!VIEW && !(S.me.avatar && S.me.avatar.cls)) showClassPicker(true);
-  startGPS();
+  if(VIEW) startGPS();
 })();
 }
