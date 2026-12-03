@@ -23,6 +23,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       - name: Aceptar licencias de Android (el SDK ya viene instalado en el runner)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -50,7 +51,9 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          # reintenta si Maven Central responde "Too Many Requests"
+          for i in 1 2 3; do ./gradlew assembleRelease --no-daemon && break || { echo "Reintento $i en 60 s"; sleep 60; }; done
+          test -f app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk ../conquista.apk
 
       - name: Guardar el APK
