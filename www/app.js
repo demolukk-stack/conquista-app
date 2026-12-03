@@ -12,6 +12,8 @@ const VIEW = !NATIVE && !CFG.WEB_PLAY;                                       // 
 const BG = NATIVE ? CAP.registerPlugin('BackgroundGeolocation') : null;
 const LN = NATIVE ? CAP.registerPlugin('LocalNotifications') : null;
 const APP = NATIVE ? CAP.registerPlugin('App') : null;
+const CHTTP = NATIVE ? CAP.registerPlugin('CapacitorHttp') : null;   // HTTP nativo: sigue andando con la app en segundo plano
+const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
@@ -210,7 +212,20 @@ class SupaStore{
     if(!t || t.length < 32){ t = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g,''); try{ localStorage.setItem('conquista_token', t); }catch(e){} }
     return t;
   }
-  async rpc(fn, args){ const {data, error} = await this.sb.rpc(fn, args); if(error) throw new Error(error.message); return data; }
+  async rpc(fn, args){
+    if(CHTTP){
+      let r;
+      try{
+        r = await CHTTP.request({method:'POST', url:CFG.SUPABASE_URL + '/rest/v1/rpc/' + fn,
+          headers:{apikey:CFG.SUPABASE_ANON_KEY, 'Content-Type':'application/json', Accept:'application/json'},
+          data:args || {}, connectTimeout:15000, readTimeout:15000});
+      }catch(e){ LOGF('rpc ' + fn + ': ' + (e.message || e)); throw new Error('Sin conexión con el servidor'); }
+      let d = r.data; if(typeof d === 'string'){ try{ d = JSON.parse(d); }catch(e){} }
+      if(r.status >= 400){ LOGF('rpc ' + fn + ' HTTP ' + r.status + ': ' + JSON.stringify(d).slice(0,160)); throw new Error((d && d.message) || ('Error del servidor (' + r.status + ')')); }
+      return d;
+    }
+    const {data, error} = await this.sb.rpc(fn, args); if(error) throw new Error(error.message); return data;
+  }
   async init(){
     this.t = this.token();
     return this.rpc('conquista_join', {p_token:this.t, p_name:'Caminante ' + Math.floor(1000 + Math.random()*9000), p_color:COLORS[Math.floor(Math.random()*COLORS.length)]});
@@ -279,7 +294,7 @@ const S = {me:null, segs:new Map(), owners:new Map(), cover:new Map(), places:ne
 
 /* ---------- mapa ---------- */
 const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEFAULT_CENTER, 16);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {subdomains:'abcd', maxZoom:20, attribution:'© OpenStreetMap © CARTO'}).addTo(map);
 const lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
 const meDot = L.circleMarker(CFG.DEFAULT_CENTER, {radius:9, color:'#fff', weight:3, fillOpacity:1, fillColor:'#e6261f'});
 const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff', opacity:.5, fillOpacity:.08, interactive:false});
@@ -291,7 +306,7 @@ const chestIcon = (open, big) => L.divIcon({className:'', iconSize:big?[38,34]:[
 
 function styleFor(s){
   const o = S.owners.get(s.id);
-  if(!o) return {color:'#5b6270', weight:4, opacity:.6};
+  if(!o) return {color:'#9aa0aa', weight:4, opacity:.55};
   const mine = S.me && o.owner === S.me.id;
   return {color:safeColor(o.color), weight:mine ? 8 : 6, opacity:mine ? .95 : .8};
 }
@@ -640,7 +655,9 @@ function showProfile(){
       <label for="pnew">¿Ya jugabas en otro celular? Pegá tu código</label>
       <div class="code"><input type="text" id="pnew" placeholder="Código de jugador"><button id="puse">Usar</button></div>` : ''}
     <p class="note">Monedas: 1 cada 2 km caminados, y de 2 a 6 por cofre (10 en lugares especiales). Se acreditan hasta 4 por km caminado; las de más quedan en camino hasta que sigas caminando. Cada 100 monedas se pasan a ${fmtN(S.rate)} puntos Linkshop. ${DEMO ? 'Modo demo: tus datos quedan en este celular.' : ''}</p>
-    <button class="close" id="psave">Guardar</button>`);
+    <button class="close" id="psave">Guardar</button>
+    <button id="pdiag" style="width:100%;margin-top:8px;background:none;color:var(--mute);font-size:14px">Diagnóstico</button>`);
+  $('#pdiag').onclick = showDiag;
   $('#panel').querySelectorAll('[data-skin]').forEach(b => b.onclick = () => { av.skin = +b.dataset.skin; draw(); });
   $('#panel').querySelectorAll('[data-hair]').forEach(b => b.onclick = () => { av.hair = +b.dataset.hair; draw(); });
   $('#panel').querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; draw(); });
@@ -662,6 +679,13 @@ function showProfile(){
   };
 }
 
+function showDiag(){
+  const lines = (window.__CQ_LOG || []).slice(-40);
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03b`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
+    <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
+    <button class="close" data-close>Cerrar</button>`);
+}
 function showDownload(){
   openSheet(`<div class="hero">${avatarSVG({skin:1,hair:0}, '#e6261f', 5)}<div><h2>Conquista para Android</h2><div class="s">Gratis · registra tu caminata con el celular bloqueado</div></div></div>
     <ol class="rules"><li>Tocá <b>Descargar</b>.</li><li>Abrí el archivo <b>conquista.apk</b> que se descargó.</li><li>Si Android pregunta, permití instalar apps desde tu navegador (es solo para esta instalación).</li><li>Abrí Conquista, dale permiso de ubicación y tocá <b>Empezar a caminar</b>.</li></ol>
@@ -741,8 +765,12 @@ $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('T
   try{ const st = Number(localStorage.getItem('cuadras_stride')); if(st) CFG.STRIDE_M = st; }catch(e){}
   $('#demo').hidden = !DEMO;
   let r;
-  try{ r = VIEW ? await store.me() : await store.init(); }
-  catch(e){ console.error(e); status('No pude conectar con el servidor: ' + e.message); return; }
+  status('Conectando…');
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('el servidor no respondió en 20 s')), 20000));
+  try{ r = await Promise.race([VIEW ? store.me() : store.init(), timeout]); }
+  catch(e){ console.error(e); LOGF('init: ' + e.message); status('No pude conectar con el servidor: ' + e.message);
+    openSheet(`<h2>No pudimos conectar</h2><p class="note" style="margin-top:0">${esc(e.message)}. Revisá tu conexión a internet y volvé a intentar.</p><button class="close" id="rtry">Reintentar</button><button id="rdiag" style="width:100%;margin-top:8px;background:none;color:var(--mute)">Ver diagnóstico</button>`);
+    $('#rtry').onclick = () => location.reload(); $('#rdiag').onclick = showDiag; return; }
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
     m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0};
