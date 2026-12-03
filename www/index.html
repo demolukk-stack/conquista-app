@@ -15,8 +15,8 @@
 :root{--asph:#15171c;--asph2:#23262e;--chalk:#f4f1ea;--sign:#ffc400;--mute:#9aa0aa;--warn:#e6261f}
 *{box-sizing:border-box;margin:0;min-width:0}
 html,body{height:100%;background:var(--asph);color:var(--chalk);font:15px/1.4 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
-#map{position:fixed;inset:0;background:#1b1e25}
-.lbl{position:absolute;white-space:nowrap;font:600 11px Barlow,system-ui,sans-serif;color:#c9ced8;letter-spacing:.3px;text-shadow:0 0 3px #1b1e25,0 0 3px #1b1e25,0 0 2px #1b1e25;pointer-events:none}
+#map{position:fixed;inset:0;background:#2f3b26}
+.lbl{position:absolute;white-space:nowrap;font:600 11px Barlow,system-ui,sans-serif;color:#3b2a14;letter-spacing:.3px;text-shadow:0 0 2px #e7d3a6,0 0 2px #e7d3a6,0 0 3px #e7d3a6;pointer-events:none}
 .leaflet-control-attribution{font-size:10px}
 .hud{position:fixed;top:0;left:0;right:0;z-index:500;padding:calc(env(safe-area-inset-top) + 10px) 10px 14px;background:linear-gradient(var(--asph) 72%,transparent);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .stat{background:var(--asph2);border-radius:12px;padding:7px 8px;border-bottom:3px solid var(--sign)}
@@ -75,6 +75,11 @@ input[type=text],input[type=number]{width:100%;font:16px Barlow,sans-serif;paddi
 .hairs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .hairs button{min-height:64px;border:3px solid transparent;padding:2px}.hairs button.sel{border-color:var(--sign)}
 .hairs svg{width:100%;height:56px}
+.cls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cls button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px 10px;border:3px solid transparent;min-height:0}
+.cls button.sel{border-color:var(--sign)}
+.cls .pv svg{width:100%;height:118px}
+.cls b{font:800 18px 'Barlow Condensed',sans-serif}.cls small{font-size:12px;color:var(--mute)}
 .chk{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:15px;color:var(--chalk)}
 .chk input{width:22px;height:22px}
 .close{width:100%;margin-top:18px;background:var(--sign);color:#111;font-weight:600}

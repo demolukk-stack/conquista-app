@@ -29,43 +29,78 @@ const safeColor = c => /^#[0-9a-f]{6}$/i.test(c||'') ? c : '#888888';
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
 
 /* ---------- niveles y avatar ---------- */
-const LEVELS = [
-  ['Caminante',null],['Paseador','Vincha'],['Explorador','Zapatillas pro'],['Andariego','Remera técnica'],
-  ['Corredor urbano','Gorra'],['Rastreador','Reloj deportivo'],['Conquistador','Mochila'],
-  ['Capitán del barrio','Medalla'],['Señor de las cuadras','Capa'],['Leyenda','Corona y aura']];
+const TITLES = ['Caminante','Paseador','Explorador','Andariego','Corredor urbano','Rastreador','Conquistador','Capitán del barrio','Señor de las cuadras','Leyenda'];
+const CLASSES = {
+  guerrero:{name:'Guerrero', tag:'Fuerza y escudo', aura:'#ffc400', skill:'Ejército fuerte: sus soldados tienen 2 niveles más',
+    items:[null,'Vincha','Botas de cuero','Túnica','Escudo de madera','Espada','Casco','Armadura','Capa','Corona y escudo dorado']},
+  mago:{name:'Mago', tag:'Magia y saber', aura:'#9b6bff', skill:'Revivir: una vez por día revive un soldado caído',
+    items:[null,'Cinturón dorado','Botas','Túnica','Varita con estrella','Libro de hechizos','Sombrero de mago','Bastón con cristal','Capa estrellada','Aura mágica']},
+  curador:{name:'Curador', tag:'Vida y naturaleza', aura:'#5fbf7a', skill:'Curar: sus soldados tienen una vida extra',
+    items:[null,'Amuleto','Sandalias','Túnica blanca','Bolso de hierbas','Poción','Capucha','Bastón de hojas','Capa de hojas','Halo de luz']}
+};
 const levelOf = xp => Math.floor(Math.sqrt(Math.max(0, xp)/50)) + 1;
 const xpFor = L => 50*(L-1)**2;
-const titleOf = L => L <= 10 ? LEVELS[L-1][0] : 'Leyenda nivel ' + L;
+const titleOf = L => L <= 10 ? TITLES[L-1] : 'Leyenda nivel ' + L;
+const itemsOf = av => (CLASSES[av && av.cls] || CLASSES.guerrero).items;
+const itemAt = (av, L) => (av && CLASSES[av.cls] && L >= 2 && L <= 10) ? CLASSES[av.cls].items[L-1] : null;
 const SKINS = ['#f2c9a0','#d9a273','#a86b45','#6b4329'];
 const HAIRS = ['Corto','Largo','Rulos','Pelado','Rodete'];
 function avatarSVG(av, color, L){
-  av = av || {}; const c = safeColor(color), sk = SKINS[av.skin|0] || SKINS[0], hc = '#2a1d14', h = av.hair|0;
-  const shirt = L >= 4 ? c : '#8a919c', shoe = L >= 3 ? '#ffc400' : '#5b6270';
-  let s = `<svg viewBox="0 -4 100 124" aria-hidden="true">`;
-  if(L >= 10) s += `<circle cx="50" cy="62" r="50" fill="#ffc400" opacity=".2"/>`;
-  s += `<ellipse cx="50" cy="113" rx="26" ry="4" fill="#000" opacity=".3"/>`;
-  if(L >= 9) s += `<path d="M34 50 L66 50 L76 104 Q50 96 24 104 Z" fill="${c}" opacity=".85"/>`;
-  if(L >= 7) s += `<rect x="28" y="50" width="44" height="27" rx="8" fill="#30343c"/>`;
-  s += `<rect x="37" y="78" width="11" height="27" rx="4" fill="#2b2e35"/><rect x="52" y="78" width="11" height="27" rx="4" fill="#2b2e35"/>`;
-  s += `<ellipse cx="41" cy="107" rx="9" ry="5" fill="${shoe}"/><ellipse cx="59" cy="107" rx="9" ry="5" fill="${shoe}"/>`;
-  if(L >= 3) s += `<path d="M35 107h10M53 107h10" stroke="#fff" stroke-width="1.6"/>`;
-  s += `<rect x="22" y="51" width="11" height="27" rx="5" fill="${shirt}"/><rect x="67" y="51" width="11" height="27" rx="5" fill="${shirt}"/>`;
-  s += `<circle cx="27.5" cy="80" r="5" fill="${sk}"/><circle cx="72.5" cy="80" r="5" fill="${sk}"/>`;
-  s += `<rect x="33" y="48" width="34" height="33" rx="9" fill="${shirt}"/>`;
-  if(L >= 7) s += `<path d="M38 49v18M62 49v18" stroke="#30343c" stroke-width="3"/>`;
-  if(L >= 4) s += `<path d="M53 53 L45 65 L51 65 L47 77 L57 62 L51 62 Z" fill="#fff"/>`;
-  if(L >= 6) s += `<rect x="22" y="69" width="11" height="6" rx="2" fill="#111"/><rect x="25" y="70.5" width="5" height="3" fill="#ffc400"/>`;
-  if(L >= 8) s += `<path d="M43 48 L50 62 L57 48" fill="none" stroke="#0a5cff" stroke-width="3"/><circle cx="50" cy="65" r="5.5" fill="#ffc400" stroke="#b37f00" stroke-width="1.2"/>`;
-  s += `<rect x="45" y="42" width="10" height="8" fill="${sk}"/><circle cx="50" cy="29" r="17" fill="${sk}"/>`;
-  const cap = `<path d="M33 28 Q33 11 50 11 Q67 11 67 28 Q60 19 50 19 Q40 19 33 28Z" fill="${hc}"/>`;
-  if(h === 0) s += cap;
-  if(h === 1) s += cap + `<rect x="30" y="22" width="7" height="25" rx="3" fill="${hc}"/><rect x="63" y="22" width="7" height="25" rx="3" fill="${hc}"/>`;
-  if(h === 2) s += [[36,20],[43,14],[51,12],[59,15],[65,22],[35,28],[66,29]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${hc}"/>`).join('');
-  if(h === 4) s += cap + `<circle cx="50" cy="9" r="7" fill="${hc}"/>`;
-  s += `<circle cx="44" cy="31" r="2.2" fill="#111"/><circle cx="56" cy="31" r="2.2" fill="#111"/><path d="M44 37 Q50 42 56 37" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round"/>`;
-  if(L >= 5) s += `<path d="M32 25 Q32 9 50 9 Q68 9 68 25 Z" fill="${c}"/><path d="M48 23 L80 25 Q78 30 66 29 L48 27 Z" fill="${c}" stroke="#000" stroke-opacity=".25"/>`;
-  else if(L >= 2) s += `<rect x="33" y="20" width="34" height="5" rx="2" fill="${c}"/>`;
-  if(L >= 10) s += `<path d="M37 13 L41 1 L46 9 L50 -1 L54 9 L59 1 L63 13 Z" fill="#ffc400" stroke="#b37f00" stroke-width="1.2"/>`;
+  av = av || {}; L = L || 1;
+  const cls = CLASSES[av.cls] ? av.cls : null, has = n => !!cls && L >= n;
+  const G = cls === 'guerrero', M = cls === 'mago', C = cls === 'curador';
+  const c = safeColor(color), sk = SKINS[av.skin|0] || SKINS[0], hc = '#2a1d14', h = av.hair|0;
+  const robe = M && has(4), tunic = has(4) ? (C ? '#e8efe4' : c) : '#8a919c';
+  const pants = C && has(4) ? '#e8efe4' : '#3a3f4a', armor = G && has(8);
+  let s = `<svg viewBox="-50 -20 100 144" aria-hidden="true">`;
+  if(has(10)) s += `<circle cx="0" cy="64" r="48" fill="${CLASSES[cls].aura}" opacity=".2"/>`;
+  s += `<ellipse cx="0" cy="120" rx="24" ry="4" fill="#000" opacity=".28"/>`;
+  if(G && has(9)) s += `<path d="M-17 46L17 46L28 112Q0 104 -28 112Z" fill="${c}"/><path d="M-17 46L17 46L28 112Q0 104 -28 112Z" fill="#000" opacity=".25"/>`;
+  if(M && has(9)) s += `<path d="M-17 46L17 46L30 112Q0 104 -30 112Z" fill="#1b2350"/><g fill="#ffd34d"><circle cx="-21" cy="92" r="1.6"/><circle cx="23" cy="98" r="1.6"/><circle cx="-13" cy="106" r="1.6"/><circle cx="18" cy="80" r="1.6"/><circle cx="-24" cy="74" r="1.6"/></g>`;
+  if(C && has(9)) s += `<path d="M-17 46L17 46L30 110Q0 102 -30 110Z" fill="#3f8f5a"/><g fill="#5fbf7a"><path d="M-27 104q6-10 12 0q-6 6-12 0z"/><path d="M15 104q6-10 12 0q-6 6-12 0z"/><path d="M-6 100q6-10 12 0q-6 6-12 0z"/></g>`;
+  if(robe){
+    s += `<path d="M-16 46H16L22 114H-22Z" fill="${c}"/>` + (has(10) ? `<path d="M0 46V114" stroke="#ffc400" stroke-width="2"/>` : '');
+    s += `<ellipse cx="-8" cy="115" rx="7" ry="3.5" fill="#3b2a4a"/><ellipse cx="8" cy="115" rx="7" ry="3.5" fill="#3b2a4a"/>`;
+  }else{
+    s += `<rect x="-12" y="78" width="10" height="34" rx="3" fill="${pants}"/><rect x="2" y="78" width="10" height="34" rx="3" fill="${pants}"/>`;
+    if(G && has(3)) s += `<rect x="-13" y="97" width="12" height="17" rx="3" fill="${armor ? '#9aa3ad' : '#6b4226'}"/><rect x="1" y="97" width="12" height="17" rx="3" fill="${armor ? '#9aa3ad' : '#6b4226'}"/>`;
+    else s += `<ellipse cx="-7" cy="114" rx="8" ry="4" fill="${has(3) ? (C ? '#8b6b44' : '#3b2a4a') : '#5b6270'}"/><ellipse cx="7" cy="114" rx="8" ry="4" fill="${has(3) ? (C ? '#8b6b44' : '#3b2a4a') : '#5b6270'}"/>`;
+    if(C && has(3)) s += `<path d="M-13 111h12M1 111h12" stroke="#5a3a22" stroke-width="1.5"/>`;
+  }
+  const arm = armor ? '#9aa3ad' : (robe ? c : tunic);
+  s += `<rect x="-24" y="48" width="10" height="30" rx="4" fill="${arm}"/><rect x="14" y="48" width="10" height="30" rx="4" fill="${arm}"/>`;
+  s += `<rect x="-15" y="46" width="30" height="${has(4) ? 38 : 36}" rx="7" fill="${robe ? c : tunic}"/>`;
+  if(G && has(4)) s += `<rect x="-15" y="72" width="30" height="5" fill="#6b4226"/>`;
+  if(armor) s += `<rect x="-14" y="47" width="28" height="25" rx="6" fill="#b8c0c8"/><path d="M-14 58H14M0 47V72" stroke="#8a929c" stroke-width="1.5"/>`;
+  if(M && has(2)) s += `<rect x="-16" y="72" width="32" height="5" fill="#ffc400"/>`;
+  if(C && has(4)) s += `<path d="M-15 50H15M-15 82H15" stroke="${c}" stroke-width="3"/>`;
+  if(C && has(2)) s += `<path d="M-8 46L0 60L8 46" fill="none" stroke="#c9a14a" stroke-width="1.5"/><circle cx="0" cy="62" r="4" fill="#3f8f5a" stroke="#c9a14a" stroke-width="1.5"/>`;
+  s += `<circle cx="-19" cy="80" r="4.5" fill="${sk}"/><circle cx="19" cy="80" r="4.5" fill="${sk}"/>`;
+  if(G && has(6)) s += `<path d="M21 82L36 30" stroke="#dfe6ee" stroke-width="4" stroke-linecap="round"/><path d="M14 79l12 5" stroke="#ffc400" stroke-width="4" stroke-linecap="round"/>`;
+  if(G && has(10)) s += `<path d="M-38 54H-10V70Q-10 86 -24 92Q-38 86 -38 70Z" fill="#e0a21a" stroke="#8a5a00" stroke-width="2"/><path d="M-24 58V86M-34 70H-14" stroke="${c}" stroke-width="3"/>`;
+  else if(G && has(5)) s += `<circle cx="-24" cy="70" r="14" fill="#8b5a2b" stroke="#c9a14a" stroke-width="3"/><circle cx="-24" cy="70" r="4" fill="#c9a14a"/>`;
+  if(M && has(8)) s += `<path d="M22 112L22 40" stroke="#6b4226" stroke-width="4" stroke-linecap="round"/><path d="M22 26L30 38L22 46L14 38Z" fill="#7fe3ff" stroke="#2fb8d6" stroke-width="1.5"/>`;
+  else if(M && has(5)) s += `<path d="M21 82L30 52" stroke="#6b4226" stroke-width="3" stroke-linecap="round"/><path d="M30 44l2 5 5 1-4 3 1 5-4-3-4 3 1-5-4-3 5-1z" fill="#ffd34d"/>`;
+  if(M && has(6)) s += `<rect x="-31" y="70" width="15" height="19" rx="2" fill="#7a2f2f"/><rect x="-29" y="72" width="11" height="15" fill="#e9dfcf"/><path d="M-27 77h7M-27 81h7" stroke="#7a2f2f" stroke-width="1"/>`;
+  if(C && has(5)) s += `<rect x="13" y="70" width="15" height="15" rx="3" fill="#8b5a2b"/><path d="M16 77q4-6 9 0q-4 4-9 0z" fill="#5fbf7a"/>`;
+  if(C && has(6)) s += `<path d="M-27 85v-9h7v9a6 6 0 0 1-7 0z" fill="#ff6fa8"/><rect x="-26" y="71" width="5" height="5" fill="#cfd6de"/>`;
+  if(C && has(8)) s += `<path d="M24 112L24 34" stroke="#8b5a2b" stroke-width="4" stroke-linecap="round"/><g fill="#5fbf7a"><path d="M24 34q-10-6-10-14q8 2 10 14z"/><path d="M24 34q10-6 10-14q-8 2-10 14z"/><path d="M24 30q0-10 0-16q4 8 0 16z"/></g>`;
+  s += `<rect x="-4" y="40" width="8" height="8" fill="${sk}"/><circle cx="0" cy="30" r="15" fill="${sk}"/>`;
+  const helmet = G && has(7), hat = M && has(7), hood = C && has(7);
+  const cap = `<path d="M-15 28Q-15 13 0 13Q15 13 15 28Q9 20 0 20Q-9 20 -15 28Z" fill="${hc}"/>`;
+  if(h === 1 && !helmet) s += `<rect x="-17" y="22" width="7" height="25" rx="3" fill="${hc}"/><rect x="10" y="22" width="7" height="25" rx="3" fill="${hc}"/>`;
+  if(!helmet && !hat && !hood){
+    if(h === 0 || h === 1) s += cap;
+    if(h === 2) s += [[-14,20],[-7,14],[1,12],[9,15],[15,22],[-15,28],[16,29]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${hc}"/>`).join('');
+    if(h === 4) s += cap + `<circle cx="0" cy="9" r="7" fill="${hc}"/>`;
+  }
+  if(G && has(2) && !helmet) s += `<rect x="-15" y="19" width="30" height="5" rx="2" fill="${c}"/>`;
+  if(helmet) s += `<path d="M-16 30Q-16 12 0 12Q16 12 16 30L12 30L12 24L-12 24L-12 30Z" fill="#9aa3ad"/><path d="M0 12V4" stroke="${c}" stroke-width="4" stroke-linecap="round"/>`;
+  if(G && has(10)) s += `<path d="M-12 13L-8 1L-3 9L0 -1L3 9L8 1L12 13Z" fill="#ffc400" stroke="#b37f00" stroke-width="1.2"/>`;
+  if(hat) s += `<path d="M-22 22H22L4 -14Q0 -18 -2 -12Z" fill="#4a2f80"/><ellipse cx="0" cy="22" rx="22" ry="4" fill="#3a2366"/>` + (has(10) ? `<path d="M2 2l1.5 3 3 .5-2 2 .5 3-3-1.5-3 1.5.5-3-2-2 3-.5z" fill="#ffd34d"/>` : '');
+  if(hood) s += `<path d="M-18 36Q-20 10 0 10Q20 10 18 36L14 36Q14 18 0 18Q-14 18 -14 36Z" fill="${c}"/>`;
+  if(C && has(10)) s += `<ellipse cx="0" cy="3" rx="13" ry="4" fill="none" stroke="#ffd34d" stroke-width="3"/>`;
+  s += `<circle cx="-5" cy="31" r="1.9" fill="#111"/><circle cx="5" cy="31" r="1.9" fill="#111"/><path d="M-5 36Q0 40 5 36" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round"/>`;
   return s + `</svg>`;
 }
 
@@ -298,7 +333,7 @@ const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEF
 // Si algún día se quiere un fondo (ej. MapTiler con clave), poner TILE_URL en config.js.
 if(CFG.TILE_URL) L.tileLayer(CFG.TILE_URL, {maxZoom:20, attribution:CFG.TILE_ATTR || '© OpenStreetMap'}).addTo(map);
 map.attributionControl.addAttribution('Calles © OpenStreetMap');
-const labels = L.layerGroup(), lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
+const labels = L.layerGroup(), town = L.layerGroup(), lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
 const meDot = L.circleMarker(CFG.DEFAULT_CENTER, {radius:9, color:'#fff', weight:3, fillOpacity:1, fillColor:'#e6261f'});
 const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff', opacity:.5, fillOpacity:.08, interactive:false});
 const flagIcons = {};
@@ -307,6 +342,53 @@ const flagIcon = c => flagIcons[c] || (flagIcons[c] = L.divIcon({className:'', i
 const chestIcon = (open, big) => L.divIcon({className:'', iconSize:big?[38,34]:[30,27], iconAnchor:big?[19,30]:[15,24],
   html:`<svg viewBox="0 0 30 27" width="${big?38:30}" height="${big?34:27}" style="opacity:${open?.45:1};filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))"><rect x="2" y="10" width="26" height="14" rx="2" fill="${open?'#7a7f88':'#c98a1b'}" stroke="#4a2f05" stroke-width="1.5"/><path d="M2 11 Q2 3 15 3 Q28 3 28 11 Z" fill="${open?'#9aa0aa':'#ffc400'}" stroke="#4a2f05" stroke-width="1.5"/><rect x="12" y="9" width="6" height="7" rx="1" fill="#4a2f05"/>${big?'<circle cx="15" cy="17" r="2" fill="#ffc400"/>':''}</svg>`});
 
+/* ---------- aldea medieval: edificios de fantasía en el centro de las manzanas ---------- */
+const SH = '<ellipse cx="20" cy="35" rx="14" ry="3" fill="#000" opacity=".3"/>';
+const BLD = {
+  casa: SH + '<rect x="9" y="19" width="22" height="15" fill="#d1ad82"/><path d="M6 20L20 8L34 20Z" fill="#a33b2b"/><rect x="17" y="25" width="6" height="9" fill="#5a3a22"/><rect x="11" y="22" width="4" height="4" fill="#f3d27a"/>',
+  casas: SH + '<rect x="4" y="22" width="15" height="12" fill="#c9a27a"/><path d="M2 23L11.5 14L21 23Z" fill="#8f3324"/><rect x="20" y="18" width="16" height="16" fill="#d1ad82"/><path d="M18 19L28 9L38 19Z" fill="#a33b2b"/><rect x="25" y="26" width="5" height="8" fill="#5a3a22"/>',
+  bosque: SH + '<rect x="11" y="24" width="3" height="9" fill="#5a3a22"/><rect x="25" y="22" width="3" height="11" fill="#5a3a22"/><circle cx="12.5" cy="20" r="8" fill="#3f6b34"/><circle cx="26.5" cy="16" r="9" fill="#4d7a3c"/><circle cx="19" cy="27" r="6" fill="#2f5a2a"/>',
+  torre: SH + '<rect x="14" y="13" width="12" height="21" fill="#a7a296"/><path d="M11 14L20 2L29 14Z" fill="#6d3a7a"/><rect x="18" y="18" width="4" height="5" fill="#3b2a1a"/><rect x="18" y="27" width="4" height="7" fill="#3b2a1a"/>',
+  taberna: SH + '<rect x="6" y="18" width="24" height="16" fill="#d1ad82"/><path d="M3 19L18 8L33 19Z" fill="#7a3b1e"/><rect x="15" y="25" width="6" height="9" fill="#5a3a22"/><path d="M30 20h5M35 20v5" stroke="#5a3a22" stroke-width="1.5"/><rect x="31" y="24" width="7" height="5" rx="1" fill="#e9c46a"/>',
+  molino: SH + '<path d="M15 34L17 14H23L25 34Z" fill="#e2d6c0"/><path d="M15 15L20 9L25 15Z" fill="#8f3324"/><g stroke="#f3ead6" stroke-width="3" stroke-linecap="round"><path d="M20 14L8 4"/><path d="M20 14L32 24"/><path d="M20 14L30 2"/><path d="M20 14L10 26"/></g><circle cx="20" cy="14" r="2" fill="#5a3a22"/><rect x="18" y="27" width="4" height="7" fill="#5a3a22"/>',
+  templo: SH + '<rect x="8" y="20" width="24" height="14" fill="#cbc3b2"/><path d="M6 21L20 13L34 21Z" fill="#5e6b7a"/><rect x="16" y="6" width="8" height="15" fill="#cbc3b2"/><path d="M15 7L20 1L25 7Z" fill="#5e6b7a"/><circle cx="20" cy="11" r="2" fill="#e0a21a"/><path d="M17 34v-6a3 3 0 0 1 6 0v6z" fill="#3b2a1a"/>',
+  castillo: SH + '<rect x="9" y="16" width="22" height="18" fill="#9a968b"/><rect x="4" y="10" width="8" height="24" fill="#86827a"/><rect x="28" y="10" width="8" height="24" fill="#86827a"/><path d="M4 10h2v-3h2v3h2v-3h2v3M28 10h2v-3h2v3h2v-3h2v3" fill="#86827a"/><path d="M17 34v-7a3 3 0 0 1 6 0v7z" fill="#3b2a1a"/><path d="M20 16V4" stroke="#3b2a1a" stroke-width="1.2"/><path d="M20.5 4h7l-2 2.5 2 2.5h-7z" fill="#e6261f"/>',
+  granja: SH + '<rect x="5" y="18" width="20" height="16" fill="#9e3b2b"/><path d="M3 19L15 9L27 19Z" fill="#6b2a1f"/><path d="M11 34V25H19V34M11 25L19 34M19 25L11 34" stroke="#f3ead6" stroke-width="1.3" fill="none"/><circle cx="31" cy="29" r="6" fill="#e0b94a"/><path d="M26 29h10" stroke="#b8902e" stroke-width="1"/>'
+};
+const BTYPES = [['casa',28],['casas',14],['bosque',18],['torre',8],['taberna',8],['molino',7],['templo',6],['castillo',5],['granja',6]];
+function strHash(t){ let h = 2166136261; for(let i=0;i<t.length;i++){ h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function pickType(h){ let r = h % 100; for(const [t, w] of BTYPES){ if(r < w) return t; r -= w; } return 'casa'; }
+const bldIcons = {};
+const bldIcon = t => bldIcons[t] || (bldIcons[t] = L.divIcon({className:'', iconSize:[40,40], iconAnchor:[20,32], html:`<svg viewBox="0 0 40 40" width="40" height="40">${BLD[t]}</svg>`}));
+const bgrid = new Map(), BCELL = 0.0004;
+function nearStreet(p, m){
+  const mg = m/90000;
+  for(const s of S.segs.values()){
+    if(p[0] < s.bb[0]-mg || p[0] > s.bb[2]+mg || p[1] < s.bb[1]-mg*1.2 || p[1] > s.bb[3]+mg*1.2) continue;
+    if(project(p, s).d < m) return true;
+  }
+  return false;
+}
+function tooClose(p, m){
+  const ci = Math.floor(p[0]/BCELL), cj = Math.floor(p[1]/BCELL);
+  for(let i=ci-1;i<=ci+1;i++) for(let j=cj-1;j<=cj+1;j++) for(const q of (bgrid.get(i+':'+j) || [])) if(dist(p, q) < m) return true;
+  return false;
+}
+function placeBuildings(segs){
+  for(const s of segs){
+    if(s.len < 45) continue;
+    const a = s.xy[0], b = s.xy[s.xy.length-1], L2 = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1;
+    const nx = -(b[1]-a[1])/L2, ny = (b[0]-a[0])/L2, d = Math.max(28, Math.min(52, s.len*0.42));
+    for(const sd of [1, -1]){
+      const p = [s.mid[0] + ny*d*sd/110574, s.mid[1] + nx*d*sd/(111320*Math.cos(rad(s.mid[0])))];
+      if(nearStreet(p, 20) || tooClose(p, 34)) continue;
+      const k = Math.floor(p[0]/BCELL) + ':' + Math.floor(p[1]/BCELL);
+      bgrid.set(k, (bgrid.get(k) || []).concat([p]));
+      const t = pickType(strHash(Math.round(p[0]/0.00025) + ',' + Math.round(p[1]/0.00028)));
+      L.marker(p, {icon:bldIcon(t), interactive:false, keyboard:false, zIndexOffset:-1000}).addTo(town);
+    }
+  }
+}
 function addLabel(s){
   if(!s.name || s.len < 70) return;
   const a = map.latLngToLayerPoint(s.coords[0]), b = map.latLngToLayerPoint(s.coords[s.coords.length-1]);
@@ -316,11 +398,12 @@ function addLabel(s){
     html:`<div class="lbl" style="transform:translate(-50%,-50%) rotate(${ang.toFixed(1)}deg)">${esc(s.name)}</div>`})});
   labels.addLayer(s.label);
 }
-const syncLabels = () => { const on = map.getZoom() >= 16; if(on && !map.hasLayer(labels)) labels.addTo(map); if(!on && map.hasLayer(labels)) map.removeLayer(labels); };
+const syncLabels = () => { const on = map.getZoom() >= 16;
+  for(const g of [town, labels]){ if(on && !map.hasLayer(g)) g.addTo(map); if(!on && map.hasLayer(g)) map.removeLayer(g); } };
 map.on('zoomend', syncLabels); syncLabels();
 function styleFor(s){
   const o = S.owners.get(s.id);
-  if(!o) return {color:'#7d8594', weight:5, opacity:.75};
+  if(!o) return {color:'#b59a6a', weight:6, opacity:.95};
   const mine = S.me && o.owner === S.me.id;
   return {color:safeColor(o.color), weight:mine ? 8 : 6, opacity:mine ? .95 : .8};
 }
@@ -411,6 +494,7 @@ async function maybeFetch(p){
       const bb = [Math.min(...fresh.map(s=>s.bb[0])), Math.min(...fresh.map(s=>s.bb[1])), Math.max(...fresh.map(s=>s.bb[2])), Math.max(...fresh.map(s=>s.bb[3]))];
       for(const o of await store.loadBlocks(fresh, bb)) setOwner(o, false);
       addDailyChests(fresh);
+      placeBuildings(fresh);
     }
     status(`${S.segs.size} cuadras en juego a tu alrededor`);
   }catch(e){
@@ -507,12 +591,12 @@ function applyState(r){
   hud();
 }
 function levelUp(L){
-  const item = L <= 10 ? LEVELS[L-1][1] : null;
+  const item = itemAt(S.me.avatar, L);
   if(navigator.vibrate) navigator.vibrate([100,50,100,50,200]);
   if(S.walking){ S.lvQueue.push(L); toast(`¡Subiste a nivel ${L}! ${item ? 'Desbloqueaste: ' + item : ''}`, 'win'); return; }
   openSheet(`<h2>¡Nivel ${L}!</h2>${lvBlock(L)}${adCards('Equipate como tu avatar', 2)}<button class="close" data-close>¡Seguir conquistando!</button>`);
 }
-const lvBlock = L => `<div class="lvup">${avatarSVG(S.me.avatar, S.me.color, L)}<div><b>Nivel ${L} · ${esc(titleOf(L))}</b>${L <= 10 && LEVELS[L-1][1] ? 'Desbloqueaste: ' + esc(LEVELS[L-1][1]) : 'Tu leyenda sigue creciendo'}</div></div>`;
+const lvBlock = L => `<div class="lvup">${avatarSVG(S.me.avatar, S.me.color, L)}<div><b>Nivel ${L} · ${esc(titleOf(L))}</b>${itemAt(S.me.avatar, L) ? 'Desbloqueaste: ' + esc(itemAt(S.me.avatar, L)) : 'Tu leyenda sigue creciendo'}</div></div>`;
 
 async function toggleWalk(){
   S.walking = !S.walking;
@@ -624,7 +708,7 @@ let tT; function toast(t, kind){ const el = $('#toast'); el.textContent = t; el.
 function info(s){ const o = S.owners.get(s.id); toast(`${s.name || 'Cuadra sin nombre'} · ${Math.round(s.len)} m · ${o ? 'bandera de ' + o.name : 'libre, ¡caminala!'}`); }
 function openSheet(html){ $('#panel').innerHTML = html; $('#sheet').classList.add('open'); $('#panel').scrollTop = 0; }
 function closeSheet(){ $('#sheet').classList.remove('open'); }
-$('#sheet').addEventListener('click', e => { if(e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
+$('#sheet').addEventListener('click', e => { if(S.lockSheet) return; if(e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
 
 async function showRanking(by){
   openSheet('<h2>Ranking</h2><p class="note">Cargando…</p>');
@@ -642,7 +726,7 @@ async function showRanking(by){
 
 function showProfile(){
   const simOk = DEMO || CFG.ALLOW_SIM, L = levelOf(S.me.xp), nx = xpFor(L+1), cu = xpFor(L);
-  let av = Object.assign({skin:0, hair:0}, S.me.avatar), color = S.me.color;
+  let av = Object.assign({skin:0, hair:0}, S.me.avatar), color = S.me.color;   // incluye cls
   const draw = () => {
     $('#pav').innerHTML = avatarSVG(av, color, L);
     $('#panel').querySelectorAll('[data-skin]').forEach(b => b.classList.toggle('sel', +b.dataset.skin === av.skin));
@@ -656,8 +740,9 @@ function showProfile(){
       <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `¡Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a tu cuenta de Linkshop!` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop ($${fmtN(S.rate)} para gastar en la tienda)`}</div>
       ${S.me.coins >= CFG.COUPON_COINS ? '<button class="close" id="predeem" style="margin-top:10px">Pasar monedas a puntos Linkshop</button>' : ''}
       <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
-    <div class="unl">${LEVELS.slice(1).map(([t,it],i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
+    <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Sumás XP conquistando cuadras (+10, o +15 si se la ganás a otro), caminando (+20 por km) y abriendo cofres (+25).</p>
+    <div class="lvup" style="margin-top:12px"><div style="flex:1"><b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {name:'Sin personaje'}).name)}</b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {skill:'Elegí tu personaje'}).skill)}</div><button id="pcls" style="min-height:44px;padding:0 14px">Cambiar</button></div>
     <label for="pn">Nombre de jugador</label><input type="text" id="pn" maxlength="24" value="${esc(S.me.name)}">
     <label>Tono de piel</label><div class="sw">${SKINS.map((c,i) => `<button data-skin="${i}" style="background:${c}" aria-label="Tono ${i+1}"></button>`).join('')}</div>
     <label>Peinado</label><div class="hairs">${HAIRS.map((n,i) => `<button data-hair="${i}" aria-label="${n}"></button>`).join('')}</div>
@@ -673,6 +758,7 @@ function showProfile(){
     <button class="close" id="psave">Guardar</button>
     <button id="pdiag" style="width:100%;margin-top:8px;background:none;color:var(--mute);font-size:14px">Diagnóstico</button>`);
   $('#pdiag').onclick = showDiag;
+  $('#pcls').onclick = () => showClassPicker(false);
   $('#panel').querySelectorAll('[data-skin]').forEach(b => b.onclick = () => { av.skin = +b.dataset.skin; draw(); });
   $('#panel').querySelectorAll('[data-hair]').forEach(b => b.onclick = () => { av.hair = +b.dataset.hair; draw(); });
   $('#panel').querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; draw(); });
@@ -728,13 +814,38 @@ function showWebProfile(){
       <div class="xpbar"><i style="width:${Math.min(100, Math.round(S.me.coins % CFG.COUPON_COINS / CFG.COUPON_COINS*100))}%"></i></div>
       <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a Linkshop desde la app.` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop.`}</div>
       <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
-    <div class="unl">${LEVELS.slice(1).map(([t,it],i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
+    <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Para caminar, editar tu avatar o canjear monedas, usá la app.</p>
     ${adCards('Equipate como tu avatar', 2)}
     <button class="close" data-close>Volver al mapa</button>
     <button id="pforget" style="width:100%;margin-top:8px;background:none;color:var(--mute);font-size:14px">Dejar de ver mis datos en este navegador</button>`);
   $('#phist').onclick = showHistory;
   $('#pforget').onclick = () => store.forget();
+}
+function showClassPicker(first){
+  let pick = (S.me.avatar && S.me.avatar.cls) || null;
+  S.lockSheet = !!first;
+  openSheet(`<h2>${first ? 'Elegí tu personaje' : 'Cambiar de personaje'}</h2>
+    <p class="note" style="margin-top:0">${first ? 'Cada uno se equipa distinto a medida que subís de nivel. Así se ve en el nivel 10:' : 'Tu nivel no cambia, solo la vestimenta.'}</p>
+    <div class="cls">${Object.entries(CLASSES).map(([k, c]) => `<button data-cls="${k}" class="${pick === k ? 'sel' : ''}"><span class="pv">${avatarSVG(Object.assign({}, S.me.avatar, {cls:k}), S.me.color, 10)}</span><b>${c.name}</b><small>${esc(c.tag)}</small></button>`).join('')}</div>
+    <p class="note" id="cskill">${pick ? 'Habilidad: ' + esc(CLASSES[pick].skill) + '. Llega con los soldados.' : 'Tocá un personaje para ver su habilidad especial.'}</p>
+    <button class="close" id="cok">${first ? 'Empezar a jugar' : 'Guardar'}</button>
+    ${first ? '' : '<button data-close style="width:100%;margin-top:8px;background:none;color:var(--mute)">Cancelar</button>'}`);
+  $('#panel').querySelectorAll('[data-cls]').forEach(b => b.onclick = () => {
+    pick = b.dataset.cls;
+    $('#panel').querySelectorAll('[data-cls]').forEach(x => x.classList.toggle('sel', x === b));
+    $('#cskill').textContent = 'Habilidad: ' + CLASSES[pick].skill + '. Llega con los soldados.';
+  });
+  $('#cok').onclick = async () => {
+    if(!pick){ toast('Elegí un personaje', 'lose'); return; }
+    const av = Object.assign({skin:0, hair:0}, S.me.avatar, {cls:pick});
+    $('#cok').disabled = true;
+    try{
+      await store.updateMe({name:S.me.name, color:S.me.color, avatar:av});
+      S.me.avatar = av; S.avKey = null; S.lockSheet = false; closeSheet(); hud();
+      if(first) toast(`¡Bienvenido, ${CLASSES[pick].name.toLowerCase()}! Salí a conquistar tu barrio.`, 'win');
+    }catch(e){ $('#cok').disabled = false; toast('No se pudo guardar: ' + e.message, 'lose'); }
+  };
 }
 function showRedeem(){
   const max = Math.min(Math.floor(S.me.coins/CFG.COUPON_COINS), 4);
@@ -809,8 +920,8 @@ $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('T
       <p class="note">Mirá el camino, no la pantalla, y cruzá por las esquinas. Solo cuenta a pie: en bici o en auto no suma. Guardamos tus cuadras, tus km y los cofres que abriste, no tu recorrido.</p>
       <p class="note">Tocá tu avatar abajo a la derecha para personalizarlo. Un juego de <b>Linkshop</b>.</p>
       <button class="close" data-close id="wok">¡Vamos!</button>`);
-    $('#wok').addEventListener('click', () => { try{ localStorage.setItem('conquista_welcome', '1'); }catch(e){} });
-  }
+    $('#wok').addEventListener('click', () => { try{ localStorage.setItem('conquista_welcome', '1'); }catch(e){} if(!(S.me.avatar && S.me.avatar.cls)) setTimeout(() => showClassPicker(true), 60); });
+  }else if(!VIEW && !(S.me.avatar && S.me.avatar.cls)) showClassPicker(true);
   startGPS();
 })();
 }
