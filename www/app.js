@@ -294,8 +294,11 @@ const S = {me:null, segs:new Map(), owners:new Map(), cover:new Map(), places:ne
 
 /* ---------- mapa ---------- */
 const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEFAULT_CENTER, 16);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {subdomains:'abcd', maxZoom:20, attribution:'© OpenStreetMap © CARTO'}).addTo(map);
-const lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
+// Mapa propio: el juego dibuja las calles (OpenStreetMap vía Overpass) sin depender de un proveedor de mapas.
+// Si algún día se quiere un fondo (ej. MapTiler con clave), poner TILE_URL en config.js.
+if(CFG.TILE_URL) L.tileLayer(CFG.TILE_URL, {maxZoom:20, attribution:CFG.TILE_ATTR || '© OpenStreetMap'}).addTo(map);
+map.attributionControl.addAttribution('Calles © OpenStreetMap');
+const labels = L.layerGroup(), lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
 const meDot = L.circleMarker(CFG.DEFAULT_CENTER, {radius:9, color:'#fff', weight:3, fillOpacity:1, fillColor:'#e6261f'});
 const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff', opacity:.5, fillOpacity:.08, interactive:false});
 const flagIcons = {};
@@ -304,9 +307,20 @@ const flagIcon = c => flagIcons[c] || (flagIcons[c] = L.divIcon({className:'', i
 const chestIcon = (open, big) => L.divIcon({className:'', iconSize:big?[38,34]:[30,27], iconAnchor:big?[19,30]:[15,24],
   html:`<svg viewBox="0 0 30 27" width="${big?38:30}" height="${big?34:27}" style="opacity:${open?.45:1};filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))"><rect x="2" y="10" width="26" height="14" rx="2" fill="${open?'#7a7f88':'#c98a1b'}" stroke="#4a2f05" stroke-width="1.5"/><path d="M2 11 Q2 3 15 3 Q28 3 28 11 Z" fill="${open?'#9aa0aa':'#ffc400'}" stroke="#4a2f05" stroke-width="1.5"/><rect x="12" y="9" width="6" height="7" rx="1" fill="#4a2f05"/>${big?'<circle cx="15" cy="17" r="2" fill="#ffc400"/>':''}</svg>`});
 
+function addLabel(s){
+  if(!s.name || s.len < 70) return;
+  const a = map.latLngToLayerPoint(s.coords[0]), b = map.latLngToLayerPoint(s.coords[s.coords.length-1]);
+  let ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  if(ang > 90) ang -= 180; if(ang < -90) ang += 180;
+  s.label = L.marker(s.mid, {interactive:false, keyboard:false, icon:L.divIcon({className:'', iconSize:[0,0],
+    html:`<div class="lbl" style="transform:translate(-50%,-50%) rotate(${ang.toFixed(1)}deg)">${esc(s.name)}</div>`})});
+  labels.addLayer(s.label);
+}
+const syncLabels = () => { const on = map.getZoom() >= 16; if(on && !map.hasLayer(labels)) labels.addTo(map); if(!on && map.hasLayer(labels)) map.removeLayer(labels); };
+map.on('zoomend', syncLabels); syncLabels();
 function styleFor(s){
   const o = S.owners.get(s.id);
-  if(!o) return {color:'#9aa0aa', weight:4, opacity:.55};
+  if(!o) return {color:'#7d8594', weight:5, opacity:.75};
   const mine = S.me && o.owner === S.me.id;
   return {color:safeColor(o.color), weight:mine ? 8 : 6, opacity:mine ? .95 : .8};
 }
@@ -391,6 +405,7 @@ async function maybeFetch(p){
       S.segs.set(s.id, s);
       s.line = L.polyline(s.coords, styleFor(s)).addTo(lines);
       s.line.on('click', () => { if(!S.sim) info(s); });
+      addLabel(s);
     }
     if(fresh.length){
       const bb = [Math.min(...fresh.map(s=>s.bb[0])), Math.min(...fresh.map(s=>s.bb[1])), Math.max(...fresh.map(s=>s.bb[2])), Math.max(...fresh.map(s=>s.bb[3]))];
