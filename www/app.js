@@ -33,7 +33,7 @@ const TITLES = ['Caminante','Paseador','Explorador','Andariego','Corredor urbano
 const CLASSES = {
   guerrero:{name:'Guerrero', tag:'Fuerza y escudo', aura:'#ffc400', skill:'Ejército fuerte: sus soldados tienen 2 niveles más',
     items:[null,'Vincha','Botas de cuero','Túnica','Escudo de madera','Espada','Casco','Armadura','Capa','Corona y escudo dorado']},
-  mago:{name:'Mago', tag:'Magia y saber', aura:'#9b6bff', skill:'Revivir: una vez por día revive un soldado caído',
+  mago:{name:'Mago', tag:'Magia y saber', aura:'#9b6bff', skill:'Revivir: una vez por día revive un soldado caído. Visión: ve el nivel de los defensores enemigos',
     items:[null,'Cinturón dorado','Botas','Túnica','Varita con estrella','Libro de hechizos','Sombrero de mago','Bastón con cristal','Capa estrellada','Aura mágica']},
   curador:{name:'Curador', tag:'Vida y naturaleza', aura:'#5fbf7a', skill:'Curar: sus soldados tienen una vida extra',
     items:[null,'Amuleto','Sandalias','Túnica blanca','Bolso de hierbas','Poción','Capucha','Bastón de hojas','Capa de hojas','Halo de luz']}
@@ -214,6 +214,11 @@ class LocalStore{
   }
   async places(){ return []; }
   async redeemInfo(){ return {coins_per:100, points_per:1500}; }
+  async buy(){ throw new Error('El ejército funciona solo jugando online'); }
+  async plant(){ throw new Error('El ejército funciona solo jugando online'); }
+  async revive(){ throw new Error('El ejército funciona solo jugando online'); }
+  async myArmy(){ return {can_revive:false, soldiers:[]}; }
+  async defendersIn(){ return []; }
   async redeem(){ throw new Error('El canje funciona solo jugando online'); }
   async myRedemptions(){ return []; }
   async myCheckins(){ return (this.d.checks || {})[today()] || []; }
@@ -298,6 +303,11 @@ class SupaStore{
     return (data || []).filter(p => !cats[p.store] || cats[p.store].includes(p.category)).filter(p => Array.isArray(p.images) && p.images.length);
   }
   async redeemInfo(){ return this.rpc('conquista_redeem_info', {}); }
+  async buy(kind){ return this.rpc('conquista_buy', {p_token:this.t, p_kind:kind}); }
+  async plant(id, block){ return this.rpc('conquista_plant', {p_token:this.t, p_soldier:id, p_block:block}); }
+  async revive(id){ return this.rpc('conquista_revive', {p_token:this.t, p_soldier:id}); }
+  async myArmy(){ return this.rpc('conquista_my_army', {p_token:this.t}); }
+  async defendersIn(bb){ return this.rpc('conquista_defenders_in', {p_token:this.t || null, p_min_lat:bb[0], p_min_lon:bb[1], p_max_lat:bb[2], p_max_lon:bb[3]}); }
   async redeem(phone, name, coins){ return this.rpc('conquista_redeem', {p_token:this.t, p_phone:phone, p_name:name, p_coins:coins}); }
   async myRedemptions(){ return this.rpc('conquista_my_redemptions', {p_token:this.t}); }
   playerCode(){ return this.t; }
@@ -325,7 +335,7 @@ function adCards(title, n){
 const store = DEMO ? new LocalStore() : new SupaStore();
 const S = {me:null, segs:new Map(), owners:new Map(), cover:new Map(), places:new Map(), opened:new Set(), pos:null, last:null, walking:false,
   fetching:false, fetchCenter:null, nextFetch:0, pend:{m:0,steps:0}, session:null, cur:null, sim:false, simTarget:null, followed:false, wake:null,
-  day:today(), lvQueue:[], rate:1500};
+  day:today(), lvQueue:[], rate:1500, defs:new Map(), planting:null};
 
 /* ---------- mapa ---------- */
 const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEFAULT_CENTER, 16);
@@ -407,12 +417,29 @@ function styleFor(s){
   const mine = S.me && o.owner === S.me.id;
   return {color:safeColor(o.color), weight:mine ? 8 : 6, opacity:mine ? .95 : .8};
 }
+const hearts = (hp, max) => '♥'.repeat(Math.max(0, hp|0)) + '♡'.repeat(Math.max(0, (max|0) - (hp|0)));
+const heartsFor = lvl => lvl <= 3 ? 3 : lvl <= 6 ? 4 : lvl <= 9 ? 5 : 6;
+function defIcon(d){
+  const c = safeColor(d.color), lv = d.level ? 'Nv ' + d.level : 'Nv ?';
+  return L.divIcon({className:'', iconSize:[44,52], iconAnchor:[22,44], html:`<div class="sold"><svg viewBox="0 0 30 34" width="30" height="34"><path d="M15 2L27 7V16Q27 27 15 32Q3 27 3 16V7Z" fill="${c}" stroke="#1b1208" stroke-width="2"/><path d="M15 8V26M9 14H21" stroke="#f3ead6" stroke-width="2.6" stroke-linecap="round"/></svg><i>${esc(hearts(d.hp, d.max_hp))}</i><b>${esc(lv)}</b></div>`});
+}
 function paint(s){
   s.line.setStyle(styleFor(s));
-  const o = S.owners.get(s.id);
-  if(o){ if(s.flag) s.flag.setIcon(flagIcon(o.color)); else s.flag = L.marker(s.mid, {icon:flagIcon(o.color), interactive:false, keyboard:false}).addTo(flags); }
+  const o = S.owners.get(s.id), d = S.defs.get(s.id);
+  const icon = d ? defIcon(d) : o ? flagIcon(o.color) : null;
+  if(icon){ if(s.flag) s.flag.setIcon(icon); else s.flag = L.marker(s.mid, {icon, interactive:false, keyboard:false}).addTo(flags); s.flag.setZIndexOffset(d ? 500 : 0); }
   else if(s.flag){ flags.removeLayer(s.flag); s.flag = null; }
 }
+async function loadDefenders(){
+  if(!S.segs.size) return;
+  const all = [...S.segs.values()];
+  const bb = [Math.min(...all.map(s=>s.bb[0])), Math.min(...all.map(s=>s.bb[1])), Math.max(...all.map(s=>s.bb[2])), Math.max(...all.map(s=>s.bb[3]))];
+  let rows;
+  try{ rows = await store.defendersIn(bb); }catch(e){ LOGF('defensores: ' + e.message); return; }
+  const old = S.defs; S.defs = new Map((rows || []).map(r => [r.block_id, r]));
+  for(const id of new Set([...old.keys(), ...S.defs.keys()])){ const s = S.segs.get(id); if(s) paint(s); }
+}
+setInterval(() => { if(!document.hidden) loadDefenders(); }, 60000);
 function setOwner(o, notify){
   const prev = S.owners.get(o.id);
   if(o.owner) S.owners.set(o.id, o); else S.owners.delete(o.id);
@@ -493,6 +520,7 @@ async function maybeFetch(p){
     if(fresh.length){
       const bb = [Math.min(...fresh.map(s=>s.bb[0])), Math.min(...fresh.map(s=>s.bb[1])), Math.max(...fresh.map(s=>s.bb[2])), Math.max(...fresh.map(s=>s.bb[3]))];
       for(const o of await store.loadBlocks(fresh, bb)) setOwner(o, false);
+      loadDefenders();
       addDailyChests(fresh);
       placeBuildings(fresh);
     }
@@ -565,7 +593,27 @@ async function conquer(s, p){
     const r = await store.conquer(s, p);
     if(r.ok === false) return undo(r.reason || 'rechazado');
     const nm = s.name ? s.name : 'la cuadra';
-    toast(prev ? `¡Le ganaste ${nm} a ${prev.name}! +15 XP` : `¡Conquistaste ${nm}! +10 XP`, 'win');
+    if(r.defended){
+      if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
+      S.me.blocks = Math.max(0, S.me.blocks-1); S.session.blocks = Math.max(0, S.session.blocks-1);
+      const c = S.cover.get(s.id); if(c){ c.fill(0); c.claimed = 0; }
+      const who = r.owner_name || 'un rival';
+      const msg = {
+        hit: `⚔ Golpeaste al defensor de ${who}: le quedan ${r.hp} de ${r.max_hp} corazones. +5 XP`,
+        cooldown: `Ya golpeaste a este defensor. Podés volver a golpearlo en 10 minutos.`,
+        healed: `¡El curador ${who} sanó a su defensor! Vuelve a tener todos sus corazones.`,
+        trade: `Tu atacante (Nv ${r.atk_level}) y el defensor (Nv ${r.def_level}) cayeron. Pasá de nuevo para conquistar.`
+      }[r.event] || `${nm} está defendida.`;
+      toast(msg, r.event === 'hit' || r.event === 'trade' ? 'win' : 'lose');
+      if(navigator.vibrate) navigator.vibrate(r.event === 'hit' ? [60,40,60] : 200);
+      if(S.defs.has(s.id) && r.hp !== undefined){ S.defs.get(s.id).hp = r.hp; paint(s); }
+      applyState(r); loadDefenders(); hud();
+      return;
+    }
+    if(r.event === 'killed' || r.event === 'attacker_won'){
+      S.defs.delete(s.id); paint(s);
+      toast(r.event === 'killed' ? `💥 ¡Derribaste al defensor y conquistaste ${nm}!` : `⚔ ¡Tu atacante venció al defensor y conquistaste ${nm}!`, 'win');
+    }else toast(prev ? `¡Le ganaste ${nm} a ${prev.name}! +15 XP` : `¡Conquistaste ${nm}! +10 XP`, 'win');
     if(navigator.vibrate) navigator.vibrate(120);
     applyState(r);
   }catch(e){ console.error(e); undo(e.message || 'error de conexión'); }
@@ -705,7 +753,23 @@ function hud(){
 }
 let stT; function status(t){ const el = $('#st'); el.textContent = t; el.hidden = false; clearTimeout(stT); stT = setTimeout(() => el.hidden = true, 6000); }
 let tT; function toast(t, kind){ const el = $('#toast'); el.textContent = t; el.className = 'toast show ' + (kind||''); clearTimeout(tT); tT = setTimeout(() => el.className = 'toast', 4200); }
-function info(s){ const o = S.owners.get(s.id); toast(`${s.name || 'Cuadra sin nombre'} · ${Math.round(s.len)} m · ${o ? 'bandera de ' + o.name : 'libre, ¡caminala!'}`); }
+function info(s){
+  const o = S.owners.get(s.id), d = S.defs.get(s.id), mine = o && S.me && o.owner === S.me.id, nm = s.name || 'Cuadra sin nombre';
+  if(S.planting && !VIEW){
+    if(!mine){ toast('Elegí una cuadra tuya (de tu color) para plantar el defensor', 'lose'); return; }
+    if(d){ toast('Esa cuadra ya tiene un defensor', 'lose'); return; }
+    const id = S.planting; S.planting = null;
+    store.plant(id, s.id).then(r => { toast(`🛡 Defensor plantado en ${nm}: ${r.hp} corazones durante 7 días`, 'win'); loadDefenders(); })
+      .catch(e => toast(e.message, 'lose'));
+    return;
+  }
+  if(d){
+    const lv = d.level ? `nivel ${d.level}` : 'nivel ? (solo un mago lo ve)';
+    toast(`${nm} · defensor de ${d.name} (${CLASSES[d.cls] ? CLASSES[d.cls].name.toLowerCase() : 'jugador'}), ${lv}: ${hearts(d.hp, d.max_hp)}`, mine ? 'win' : '');
+    return;
+  }
+  toast(`${nm} · ${Math.round(s.len)} m · ${o ? (mine ? 'tuya' + (VIEW ? '' : ': podés plantarle un defensor desde el Ejército') : 'bandera de ' + o.name) : 'libre, ¡caminala!'}`);
+}
 function openSheet(html){ $('#panel').innerHTML = html; $('#sheet').classList.add('open'); $('#panel').scrollTop = 0; }
 function closeSheet(){ $('#sheet').classList.remove('open'); }
 $('#sheet').addEventListener('click', e => { if(S.lockSheet) return; if(e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
@@ -822,19 +886,56 @@ function showWebProfile(){
   $('#phist').onclick = showHistory;
   $('#pforget').onclick = () => store.forget();
 }
+async function showArmy(){
+  openSheet('<h2>Tu ejército</h2><p class="note">Cargando…</p>');
+  let a;
+  try{ a = await store.myArmy(); }catch(e){ openSheet(`<h2>Tu ejército</h2><p class="note">${esc(e.message)}</p><button class="close" data-close>Cerrar</button>`); return; }
+  const cls = CLASSES[S.me.avatar && S.me.avatar.cls], L = levelOf(S.me.xp), lvl = L + (S.me.avatar && S.me.avatar.cls === 'guerrero' ? 2 : 0);
+  const sol = a.soldiers || [], bag = sol.filter(x => x.state === 'mochila'), planted = sol.filter(x => x.state === 'plantado'), fallen = sol.filter(x => x.state === 'muerto');
+  const days = t => Math.max(0, Math.ceil((new Date(t) - Date.now())/86400000));
+  const row = (icon, title, sub, btn) => `<li style="grid-template-columns:34px minmax(0,1fr) auto"><span style="font-size:24px;text-align:center">${icon}</span><span>${title}<small>${sub}</small></span>${btn || '<b></b>'}</li>`;
+  openSheet(`<h2>Tu ejército</h2>
+    <div class="lvup" style="display:block"><b>${fmtN(S.me.coins)} monedas</b>${cls ? esc(cls.name) + ' · ' + esc(cls.skill) : 'Elegí un personaje para tener habilidad especial'}</div>
+    <div class="buy">
+      <button data-buy="def"><span>🛡</span><b>Defensor</b><small>Nivel ${lvl} · ${heartsFor(lvl)} corazones</small><em>15 monedas</em></button>
+      <button data-buy="atk"><span>⚔</span><b>Atacante</b><small>Nivel ${lvl} · se usa solo</small><em>15 monedas</em></button>
+    </div>
+    <p class="note">El defensor se planta en una cuadra tuya: cada pasada de un rival le saca 1 corazón (1 por jugador cada 10 min), y quien le saca el último conquista la cuadra. El atacante viaja en tu mochila: al pasar por una cuadra defendida se usa solo; si su nivel es igual o mayor, conquistás en esa pasada.</p>
+    <h3 class="sh">Mochila (${bag.length}/10)</h3>
+    <ol class="rank">${bag.length ? bag.map(x => row(x.kind === 'def' ? '🛡' : '⚔', `${x.kind === 'def' ? 'Defensor' : 'Atacante'} · nivel ${x.level}`, x.kind === 'def' ? `${heartsFor(x.level)} corazones al plantarlo` : 'Listo para atacar', x.kind === 'def' ? `<button data-plant="${x.id}" class="mini">Plantar</button>` : '')).join('') : '<li style="grid-template-columns:1fr"><span>Vacía. Comprá soldados con tus monedas.</span></li>'}</ol>
+    <h3 class="sh">Plantados (${planted.length}/5)</h3>
+    <ol class="rank">${planted.length ? planted.map(x => row('🛡', `${esc(x.block_name || 'Cuadra')} · nivel ${x.level}`, `${hearts(x.hp, x.max_hp)} · vence en ${days(x.expires_at)} días${x.healed ? ' · ya usó su vida extra' : ''}`)).join('') : '<li style="grid-template-columns:1fr"><span>Ninguno todavía.</span></li>'}</ol>
+    ${fallen.length ? `<h3 class="sh">Caídos en las últimas 24 h</h3><ol class="rank">${fallen.map(x => row('💀', `${x.kind === 'def' ? 'Defensor' : 'Atacante'} · nivel ${x.level}`, x.killed_by ? 'Lo derribó ' + esc(x.killed_by) : 'Cayó en batalla', a.can_revive ? `<button data-revive="${x.id}" class="mini">Revivir</button>` : '')).join('')}</ol>${S.me.avatar && S.me.avatar.cls === 'mago' && !a.can_revive ? '<p class="note">Ya usaste tu revivir de hoy.</p>' : ''}` : ''}
+    <button class="close" data-close>Volver al mapa</button>`);
+  $('#panel').querySelectorAll('[data-buy]').forEach(b => b.onclick = async () => {
+    if(S.me.coins < 15){ toast('Necesitás 15 monedas. Caminá y abrí cofres para juntar más.', 'lose'); return; }
+    b.disabled = true;
+    try{ applyState(await store.buy(b.dataset.buy)); toast(b.dataset.buy === 'def' ? '🛡 Defensor reclutado' : '⚔ Atacante reclutado', 'win'); showArmy(); }
+    catch(e){ b.disabled = false; toast(e.message, 'lose'); }
+  });
+  $('#panel').querySelectorAll('[data-plant]').forEach(b => b.onclick = () => {
+    S.planting = +b.dataset.plant; closeSheet();
+    status('Tocá una cuadra tuya (de tu color) en el mapa para plantar el defensor'); toast('Tocá una cuadra tuya en el mapa');
+  });
+  $('#panel').querySelectorAll('[data-revive]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try{ await store.revive(+b.dataset.revive); toast('✨ Soldado revivido: volvió a tu mochila', 'win'); showArmy(); }
+    catch(e){ b.disabled = false; toast(e.message, 'lose'); }
+  });
+}
 function showClassPicker(first){
   let pick = (S.me.avatar && S.me.avatar.cls) || null;
   S.lockSheet = !!first;
   openSheet(`<h2>${first ? 'Elegí tu personaje' : 'Cambiar de personaje'}</h2>
     <p class="note" style="margin-top:0">${first ? 'Cada uno se equipa distinto a medida que subís de nivel. Así se ve en el nivel 10:' : 'Tu nivel no cambia, solo la vestimenta.'}</p>
     <div class="cls">${Object.entries(CLASSES).map(([k, c]) => `<button data-cls="${k}" class="${pick === k ? 'sel' : ''}"><span class="pv">${avatarSVG(Object.assign({}, S.me.avatar, {cls:k}), S.me.color, 10)}</span><b>${c.name}</b><small>${esc(c.tag)}</small></button>`).join('')}</div>
-    <p class="note" id="cskill">${pick ? 'Habilidad: ' + esc(CLASSES[pick].skill) + '. Llega con los soldados.' : 'Tocá un personaje para ver su habilidad especial.'}</p>
+    <p class="note" id="cskill">${pick ? 'Habilidad: ' + esc(CLASSES[pick].skill) + '.' : 'Tocá un personaje para ver su habilidad especial.'}</p>
     <button class="close" id="cok">${first ? 'Empezar a jugar' : 'Guardar'}</button>
     ${first ? '' : '<button data-close style="width:100%;margin-top:8px;background:none;color:var(--mute)">Cancelar</button>'}`);
   $('#panel').querySelectorAll('[data-cls]').forEach(b => b.onclick = () => {
     pick = b.dataset.cls;
     $('#panel').querySelectorAll('[data-cls]').forEach(x => x.classList.toggle('sel', x === b));
-    $('#cskill').textContent = 'Habilidad: ' + CLASSES[pick].skill + '. Llega con los soldados.';
+    $('#cskill').textContent = 'Habilidad: ' + CLASSES[pick].skill + '.';
   });
   $('#cok').onclick = async () => {
     if(!pick){ toast('Elegí un personaje', 'lose'); return; }
@@ -885,6 +986,8 @@ $('#bGo').onclick = () => VIEW ? showDownload() : toggleWalk();
 $('#bMe').onclick = () => VIEW ? showWebProfile() : showProfile();
 if(APP) APP.addListener('backButton', () => { if($('#sheet').classList.contains('open')) closeSheet(); else APP.minimizeApp(); });
 $('#bRank').onclick = () => showRanking('blocks');
+$('#bArmy').onclick = () => { if(S.visitor){ showDownload(); return; } showArmy(); };
+if(VIEW) $('#bArmy').hidden = true;
 $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('Todavía no tengo tu ubicación'); };
 
 (async () => {
