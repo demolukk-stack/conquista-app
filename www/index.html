@@ -60,6 +60,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sign);outline-o
 .panel{width:100%;max-height:86vh;overflow:auto;background:var(--asph);border-radius:20px 20px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)}
 .panel h2{font:800 30px/1.05 'Barlow Condensed',sans-serif;margin-bottom:12px;text-wrap:balance}
 .tabs{display:flex;gap:8px;margin-bottom:12px}.tabs button{flex:1;min-height:44px}.tabs button.sel{background:var(--sign);color:#111;font-weight:600}
+.chart{display:flex;align-items:flex-end;gap:2px;height:150px;margin-top:12px;padding:0 2px 18px;border-bottom:1px solid var(--asph2);position:relative}
+.chart .bar{flex:1;min-width:0;height:100%;padding:0;min-height:0;background:none;border-radius:0;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.chart .bar i{display:block;background:var(--sign);opacity:.55;border-radius:3px 3px 0 0;width:100%}
+.chart .bar.now i,.chart .bar.sel i{opacity:1}.chart .bar.sel i{background:var(--chalk)}
+.chart .bar small{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--mute);white-space:nowrap}
 .rank{list-style:none;padding:0}
 .rank li{display:grid;grid-template-columns:24px 34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--asph2)}
 .rank li.me{background:var(--asph2);border-radius:10px}

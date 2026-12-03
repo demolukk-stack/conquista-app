@@ -17,7 +17,7 @@ const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
-const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const HIGHWAYS = 'trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian';
 const CHEST_NAMES = ['Cofre del Caminante','Fuente de Energía','Tótem del Barrio','Bandera Dorada','Estación Linkshop','Cofre del Corredor','Piedra del Esfuerzo','Baúl de la Vereda'];
 const $ = s => document.querySelector(s);
@@ -157,29 +157,65 @@ function overpass(q){
     setTimeout(() => { if(!done && started < OVERPASS.length) go(OVERPASS[started]); }, 4000);
   });
 }
-// Caché de calles en el celular: abrir la app en una zona ya visitada es instantáneo (dura 14 días)
-const STREETS_KEY = 'cq_streets_v1';
-function cachedStreets(c){
-  try{
-    const all = JSON.parse(localStorage.getItem(STREETS_KEY) || '[]');
-    const hit = all.find(a => dist(a.c, c) < CFG.FETCH_RADIUS_M*0.3 && Date.now() - a.t < 14*86400000);
-    return hit ? hit.segs.map(([id, name, coords]) => makeSeg(id, coords, name)) : null;
-  }catch(e){ return null; }
+// Calles por zona (cuadrados de 0,01°): primero el celular, después nuestro servidor (Supabase), y recién si falla, OpenStreetMap directo.
+const TILE = 0.01, TILES_KEY = 'cq_tiles_v1';
+function tileKeys(c){
+  const R = CFG.FETCH_RADIUS_M, dLat = R/111320, dLon = R/(111320*Math.cos(c[0]*Math.PI/180)), out = [];
+  for(let i = Math.floor((c[0]-dLat)/TILE); i <= Math.floor((c[0]+dLat)/TILE); i++)
+    for(let j = Math.floor((c[1]-dLon)/TILE); j <= Math.floor((c[1]+dLon)/TILE); j++) out.push(i + '_' + j);
+  return out;
 }
-function saveStreets(c, segs){
+function tileCache(){ try{ return JSON.parse(localStorage.getItem(TILES_KEY) || '{}'); }catch(e){ return {}; } }
+function saveTiles(add){
   try{
-    let all = JSON.parse(localStorage.getItem(STREETS_KEY) || '[]').filter(a => dist(a.c, c) > CFG.FETCH_RADIUS_M*0.3);
-    all.unshift({c, t:Date.now(), segs:segs.map(s => [s.id, s.name, s.coords.map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)])])});
-    localStorage.setItem(STREETS_KEY, JSON.stringify(all.slice(0, 8)));
+    const all = Object.assign(tileCache(), add);
+    const keys = Object.keys(all).sort((x, y) => all[y].t - all[x].t).slice(0, 40);
+    const keep = {}; for(const k of keys) keep[k] = all[k];
+    localStorage.setItem(TILES_KEY, JSON.stringify(keep));
   }catch(e){ LOGF('caché de calles: ' + e.message); }
 }
+async function serverTiles(keys){
+  const url = CFG.SUPABASE_URL + '/functions/v1/conquista-calles?tiles=' + keys.join(',');
+  let d;
+  if(CHTTP){
+    const r = await CHTTP.request({method:'GET', url, headers:{apikey:CFG.SUPABASE_ANON_KEY, Accept:'application/json'}, connectTimeout:15000, readTimeout:90000});
+    d = r.data; if(typeof d === 'string') d = JSON.parse(d);
+    if(r.status >= 400) throw new Error('HTTP ' + r.status);
+  }else{
+    const ctl = window.AbortController ? new AbortController() : null, kill = setTimeout(() => ctl && ctl.abort(), 90000);
+    try{ const r = await fetch(url, {headers:{apikey:CFG.SUPABASE_ANON_KEY}, signal:ctl && ctl.signal}); if(!r.ok) throw new Error('HTTP ' + r.status); d = await r.json(); }
+    finally{ clearTimeout(kill); }
+  }
+  if(d.error) LOGF('servidor de calles: ' + d.error);
+  return d.tiles || {};
+}
 async function getStreets(c){
-  const t0 = Date.now(), hit = cachedStreets(c);
-  if(hit){ LOGF(`calles: ${hit.length} desde el celular (${Date.now() - t0} ms)`); return hit; }
-  const segs = await fetchStreets(c);
-  LOGF(`calles: ${segs.length} desde OpenStreetMap (${((Date.now() - t0)/1000).toFixed(1)} s)`);
-  saveStreets(c, segs);
-  return segs;
+  const t0 = Date.now(), keys = tileKeys(c), cache = tileCache(), fresh = 30*86400000;
+  const got = {}, need = [];
+  for(const k of keys){ if(cache[k] && Date.now() - cache[k].t < fresh) got[k] = cache[k].s; else need.push(k); }
+  let src = 'celular';
+  if(need.length){
+    try{
+      const t = await serverTiles(need), add = {};
+      for(const k of need) if(t[k]){ got[k] = t[k]; add[k] = {t:Date.now(), s:t[k]}; }
+      saveTiles(add); src = 'servidor';
+    }catch(e){ LOGF('servidor de calles: ' + (e.message || e)); }
+    if(need.some(k => !got[k])){
+      for(const k of need) if(!got[k] && cache[k]) got[k] = cache[k].s;      // viejas antes que nada
+      if(need.some(k => !got[k])){
+        const segs = await fetchStreets(c);
+        LOGF(`calles: ${segs.length} desde OpenStreetMap (${((Date.now() - t0)/1000).toFixed(1)} s)`);
+        return segs;
+      }
+    }
+  }
+  const out = [], seen = new Set();
+  for(const k of keys) for(const [id, name, coords] of (got[k] || [])){
+    if(seen.has(id)) continue; seen.add(id);
+    const sg = makeSeg(id, coords, name || undefined); if(sg.len >= CFG.MIN_SEG_M) out.push(sg);
+  }
+  LOGF(`calles: ${out.length} desde ${src} (${Date.now() - t0} ms)`);
+  return out;
 }
 async function fetchStreets(c){
   const R = CFG.FETCH_RADIUS_M;
@@ -254,6 +290,7 @@ class LocalStore{
   async defendersIn(){ return []; }
   async redeem(){ throw new Error('El canje funciona solo jugando online'); }
   async myRedemptions(){ return []; }
+  async myRecord(by){ return {by, rows:[]}; }
   async myCheckins(){ return (this.d.checks || {})[today()] || []; }
   async products(){ return []; }
   async ranking(){
@@ -343,6 +380,7 @@ class SupaStore{
   async defendersIn(bb){ return this.rpc('conquista_defenders_in', {p_token:this.t || null, p_min_lat:bb[0], p_min_lon:bb[1], p_max_lat:bb[2], p_max_lon:bb[3]}); }
   async redeem(phone, name, coins){ return this.rpc('conquista_redeem', {p_token:this.t, p_phone:phone, p_name:name, p_coins:coins}); }
   async myRedemptions(){ return this.rpc('conquista_my_redemptions', {p_token:this.t}); }
+  async myRecord(by){ return this.rpc('conquista_history', {p_token:this.t, p_by:by}); }
   playerCode(){ return this.t; }
   async useCode(c){
     c = (c || '').trim(); if(c.length < 32) throw new Error('Ese código no es válido');
@@ -853,6 +891,7 @@ function showProfile(){
       <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `¡Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a tu cuenta de Linkshop!` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop ($${fmtN(S.rate)} para gastar en la tienda)`}</div>
       ${S.me.coins >= CFG.COUPON_COINS ? '<button class="close" id="predeem" style="margin-top:10px">Pasar monedas a puntos Linkshop</button>' : ''}
       <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
+    <button id="prec" class="close" style="margin-top:10px;background:var(--asph2);color:var(--chalk)">📅 Mi registro: pasos y km por día, mes y año</button>
     <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Sumás XP conquistando cuadras (+10, o +15 si se la ganás a otro), caminando (+20 por km) y abriendo cofres (+25).</p>
     <div class="lvup" style="margin-top:12px"><div style="flex:1"><b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {name:'Sin personaje'}).name)}</b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {skill:'Elegí tu personaje'}).skill)}</div><button id="pcls" style="min-height:44px;padding:0 14px">Cambiar</button></div>
@@ -878,6 +917,7 @@ function showProfile(){
   draw();
   if($('#predeem')) $('#predeem').onclick = showRedeem;
   $('#phist').onclick = showHistory;
+  $('#prec').onclick = () => showRecord('dia', 'km');
   if($('#pcopy')) $('#pcopy').onclick = async () => { try{ await navigator.clipboard.writeText(store.playerCode()); toast('Código copiado'); }catch(e){ $('#pcode').select(); } };
   if($('#puse')) $('#puse').onclick = async () => { try{ await store.useCode($('#pnew').value); }catch(e){ toast(e.message, 'lose'); } };
   $('#psave').onclick = async () => {
@@ -893,9 +933,55 @@ function showProfile(){
   };
 }
 
+/* ---------- mi registro: pasos, km y cuadras por día / mes / año ---------- */
+const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+async function showRecord(by, metric){
+  const back = () => VIEW ? showWebProfile() : showProfile();
+  openSheet('<h2>Mi registro</h2><p class="note">Cargando…</p>');
+  let d;
+  try{ d = await store.myRecord(by); }catch(e){ openSheet(`<h2>Mi registro</h2><p class="note">No se pudo cargar: ${esc(e.message)}</p><button class="close" id="rback">Volver</button>`); $('#rback').onclick = back; return; }
+  const rows = (d && d.rows || []).map(r => ({k:r.k, m:Number(r.m)||0, steps:Number(r.steps)||0, blocks:Number(r.blocks)||0}));
+  const val = r => metric === 'pasos' ? r.steps : metric === 'cuadras' ? r.blocks : r.m;
+  const show = v => metric === 'pasos' ? fmtN(Math.round(v)) : metric === 'cuadras' ? fmtN(v) : fmtKm(v);
+  const unit = metric === 'pasos' ? 'pasos' : metric === 'cuadras' ? 'cuadras' : 'km';
+  const lab = k => by === 'dia' ? String(+k.slice(8)) : by === 'mes' ? MESES[+k.slice(5,7)-1] : k;
+  const full = k => by === 'dia' ? new Date(k + 'T12:00:00').toLocaleDateString('es-AR', {weekday:'long', day:'numeric', month:'long'})
+    : by === 'mes' ? MESES[+k.slice(5,7)-1] + ' ' + k.slice(0,4) : 'Año ' + k;
+  const tot = rows.reduce((a, r) => ({m:a.m + r.m, steps:a.steps + r.steps, blocks:a.blocks + r.blocks}), {m:0, steps:0, blocks:0});
+  const max = Math.max(1e-9, ...rows.map(val)), last = rows[rows.length-1] || {k:'', m:0, steps:0, blocks:0};
+  const active = rows.filter(r => r.m > 0 || r.blocks > 0);
+  const best = active.length ? active.reduce((a, r) => val(r) > val(a) ? r : a) : null;
+  const period = by === 'dia' ? 'Últimos 31 días' : by === 'mes' ? 'Últimos 12 meses' : 'Últimos 5 años';
+  const nowLbl = by === 'dia' ? 'Hoy' : by === 'mes' ? 'Este mes' : 'Este año';
+  const every = by === 'dia' ? 5 : 1;
+  openSheet(`<h2>Mi registro</h2>
+    <div class="tabs"><button data-rby="dia" class="${by==='dia'?'sel':''}">Día</button><button data-rby="mes" class="${by==='mes'?'sel':''}">Mes</button><button data-rby="anio" class="${by==='anio'?'sel':''}">Año</button></div>
+    <div class="big" style="grid-template-columns:repeat(3,1fr)"><div><b>${fmtKm(last.m)}</b><span>km · ${nowLbl.toLowerCase()}</span></div><div><b>${fmtS(last.steps)}</b><span>pasos · ${nowLbl.toLowerCase()}</span></div><div><b>${fmtN(last.blocks)}</b><span>cuadras · ${nowLbl.toLowerCase()}</span></div></div>
+    <div class="tabs" style="margin-top:12px"><button data-rm="km" class="${metric==='km'?'sel':''}">Km</button><button data-rm="pasos" class="${metric==='pasos'?'sel':''}">Pasos</button><button data-rm="cuadras" class="${metric==='cuadras'?'sel':''}">Cuadras</button></div>
+    <div class="chart" role="img" aria-label="${esc(unit + ' por ' + (by==='anio'?'año':by==='mes'?'mes':'día'))}">
+      ${rows.map((r, i) => `<button class="bar${i === rows.length-1 ? ' now' : ''}" data-i="${i}" aria-label="${esc(full(r.k) + ': ' + show(val(r)) + ' ' + unit)}"><i style="height:${val(r) > 0 ? Math.max(3, Math.round(val(r)/max*100)) : 0}%"></i><small>${(rows.length-1-i) % every === 0 ? esc(lab(r.k)) : ''}</small></button>`).join('')}
+    </div>
+    <p class="note" id="rsel" style="text-align:center;min-height:20px;margin:6px 0 0">${rows.length ? `${esc(nowLbl)}: <b>${show(val(last))} ${unit}</b> · tocá una barra para ver otro ${by==='anio'?'año':by==='mes'?'mes':'día'}` : 'Todavía no hay datos.'}</p>
+    <div class="lvup" style="display:block;margin-top:10px"><b>${period}</b>
+      <div class="s" style="margin-top:4px">${fmtKm(tot.m)} km · ${fmtS(tot.steps)} pasos · ${fmtN(tot.blocks)} cuadras conquistadas</div>
+      ${best ? `<div class="s">Tu mejor ${by==='anio'?'año':by==='mes'?'mes':'día'}: ${esc(full(best.k))} (${show(val(best))} ${unit})</div>` : ''}
+      ${active.length && by !== 'anio' ? `<div class="s">Promedio en ${by==='mes'?'los meses':'los días'} que caminaste: ${fmtKm(tot.m/active.length)} km</div>` : ''}</div>
+    <ol class="rank">${active.slice().reverse().slice(0, 31).map(r => `<li style="grid-template-columns:minmax(0,1fr) auto"><span>${esc(full(r.k))}<small>${fmtS(r.steps)} pasos · ${fmtN(r.blocks)} cuadras</small></span><b>${fmtKm(r.m)} km</b></li>`).join('') || '<li style="grid-template-columns:1fr"><span>Salí a caminar y acá vas a ver tu historial.</span></li>'}</ol>
+    <p class="note">Las cuadras cuentan cada conquista (incluye las que volviste a ganar). Los pasos son estimados según el largo de tu paso.</p>
+    <button class="close" id="rback">Volver</button>`);
+  $('#rback').onclick = back;
+  $('#panel').querySelectorAll('[data-rby]').forEach(b => b.onclick = () => showRecord(b.dataset.rby, metric));
+  $('#panel').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => showRecord(by, b.dataset.rm));
+  $('#panel').querySelectorAll('.bar').forEach(b => b.onclick = () => {
+    const r = rows[+b.dataset.i];
+    $('#panel').querySelectorAll('.bar').forEach(x => x.classList.toggle('sel', x === b));
+    $('#rsel').innerHTML = `${esc(full(r.k))}: <b>${fmtKm(r.m)} km</b> · ${fmtS(r.steps)} pasos · ${fmtN(r.blocks)} cuadras`;
+  });
+}
+
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03b`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03c`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -927,12 +1013,14 @@ function showWebProfile(){
       <div class="xpbar"><i style="width:${Math.min(100, Math.round(S.me.coins % CFG.COUPON_COINS / CFG.COUPON_COINS*100))}%"></i></div>
       <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a Linkshop desde la app.` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop.`}</div>
       <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
+    <button id="prec" class="close" style="margin-top:10px;background:var(--asph2);color:var(--chalk)">📅 Mi registro: pasos y km por día, mes y año</button>
     <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Para caminar, editar tu avatar o canjear monedas, usá la app.</p>
     ${adCards('Equipate como tu avatar', 2)}
     <button class="close" data-close>Volver al mapa</button>
     <button id="pforget" style="width:100%;margin-top:8px;background:none;color:var(--mute);font-size:14px">Dejar de ver mis datos en este navegador</button>`);
   $('#phist').onclick = showHistory;
+  $('#prec').onclick = () => showRecord('dia', 'km');
   $('#pforget').onclick = () => store.forget();
 }
 async function showArmy(){
