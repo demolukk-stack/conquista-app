@@ -462,10 +462,16 @@ function strHash(t){ let h = 2166136261; for(let i=0;i<t.length;i++){ h ^= t.cha
 function pickType(h){ let r = h % 100; for(const [t, w] of BTYPES){ if(r < w) return t; r -= w; } return 'casa'; }
 const bldIcons = {};
 const bldIcon = t => bldIcons[t] || (bldIcons[t] = L.divIcon({className:'', iconSize:[40,40], iconAnchor:[20,32], html:`<svg viewBox="0 0 40 40" width="40" height="40">${BLD[t]}</svg>`}));
-const bgrid = new Map(), BCELL = 0.0004;
+const bgrid = new Map(), BCELL = 0.0004, BLDS = [];
+// Índice espacial de cuadras: cada consulta mira solo las cuadras cercanas, no todas las cargadas
+const SGRID = new Map(), GC = 0.002;
+function gridKeys(bb, m){ const out = []; for(let i=Math.floor((bb[0]-m)/GC); i<=Math.floor((bb[2]+m)/GC); i++) for(let j=Math.floor((bb[1]-m)/GC); j<=Math.floor((bb[3]+m)/GC); j++) out.push(i+':'+j); return out; }
+function gridAdd(sg){ for(const k of gridKeys(sg.bb, 0)){ let c = SGRID.get(k); if(!c) SGRID.set(k, c = new Set()); c.add(sg); } }
+function gridDel(sg){ for(const k of gridKeys(sg.bb, 0)){ const c = SGRID.get(k); if(c){ c.delete(sg); if(!c.size) SGRID.delete(k); } } }
+function segsNear(p, m){ const seen = new Set(); for(const k of gridKeys([p[0], p[1], p[0], p[1]], m)) for(const sg of (SGRID.get(k) || [])) seen.add(sg); return seen; }
 function nearStreet(p, m){
   const mg = m/90000;
-  for(const s of S.segs.values()){
+  for(const s of segsNear(p, mg*1.2)){
     if(p[0] < s.bb[0]-mg || p[0] > s.bb[2]+mg || p[1] < s.bb[1]-mg*1.2 || p[1] > s.bb[3]+mg*1.2) continue;
     if(project(p, s).d < m) return true;
   }
@@ -487,7 +493,7 @@ function placeBuildings(segs){
       const k = Math.floor(p[0]/BCELL) + ':' + Math.floor(p[1]/BCELL);
       bgrid.set(k, (bgrid.get(k) || []).concat([p]));
       const t = pickType(strHash(Math.round(p[0]/0.00025) + ',' + Math.round(p[1]/0.00028)));
-      L.marker(p, {icon:bldIcon(t), interactive:false, keyboard:false, zIndexOffset:-1000}).addTo(town);
+      BLDS.push({p, k, m:L.marker(p, {icon:bldIcon(t), interactive:false, keyboard:false, zIndexOffset:-1000}).addTo(town)});
     }
   }
 }
@@ -595,6 +601,23 @@ setInterval(() => {   // a medianoche cambian los cofres
 }, 60000);
 
 /* ---------- carga de calles alrededor ---------- */
+// Saca del mapa lo que quedó lejos (por ejemplo, andando en auto o moto): el celular no se pone lento
+const KEEP_M = 2500;
+function prune(p){
+  let n = 0;
+  for(const sg of [...S.segs.values()]){
+    if(dist(sg.mid, p) < KEEP_M || sg === (S.cur && S.cur.s)) continue;
+    lines.removeLayer(sg.line); if(sg.label) labels.removeLayer(sg.label); if(sg.flag){ flags.removeLayer(sg.flag); sg.flag = null; }
+    gridDel(sg); S.segs.delete(sg.id); S.cover.delete(sg.id); n++;
+  }
+  for(let i = BLDS.length-1; i >= 0; i--){
+    const b = BLDS[i]; if(dist(b.p, p) < KEEP_M) continue;
+    town.removeLayer(b.m); const c = bgrid.get(b.k); if(c){ const r = c.filter(q => q !== b.p); if(r.length) bgrid.set(b.k, r); else bgrid.delete(b.k); }
+    BLDS.splice(i, 1);
+  }
+  for(const [k, pl] of [...S.places]) if(k.startsWith('d:') && dist([pl.lat, pl.lon], p) > KEEP_M){ chests.removeLayer(pl.marker); S.places.delete(k); }
+  if(n) LOGF(`mapa: saqué ${n} cuadras lejanas`);
+}
 async function maybeFetch(p){
   if(S.fetching || Date.now() < S.nextFetch) return;
   if(S.fetchCenter && dist(S.fetchCenter, p) < CFG.FETCH_RADIUS_M*0.45) return;
@@ -604,7 +627,7 @@ async function maybeFetch(p){
     S.fetchCenter = p;
     const fresh = segs.filter(s => !S.segs.has(s.id));
     for(const s of fresh){
-      S.segs.set(s.id, s);
+      S.segs.set(s.id, s); gridAdd(s);
       s.line = L.polyline(s.coords, styleFor(s)).addTo(lines);
       s.line.on('click', () => { if(!S.sim) info(s); });
       addLabel(s);
@@ -617,6 +640,7 @@ async function maybeFetch(p){
       addDailyChests(fresh);
       placeBuildings(fresh);
     }
+    prune(p);
     status(`${S.segs.size} cuadras en juego a tu alrededor`);
   }catch(e){
     console.error(e); S.nextFetch = Date.now() + 15000;
@@ -637,7 +661,7 @@ function onFix(lat, lon, acc, ts){
   meDot.setLatLng(p); accCircle.setLatLng(p).setRadius(acc);
   if(!map.hasLayer(meDot)){ accCircle.addTo(map); meDot.addTo(map); }
   if(!S.followed || !S.preciseOnce){ map.setView(p, 17); S.followed = true; S.preciseOnce = true; }
-  else if(S.walking && !map.getBounds().pad(-0.25).contains(p)) map.panTo(p);
+  else if(S.walking && Date.now() > S.freeUntil && !map.getBounds().pad(-0.25).contains(p)) map.panTo(p);
   maybeFetch(p);
   if(!S.walking){ S.last = null; return; }
   if(S.last){
@@ -661,7 +685,7 @@ function addDistance(d){
 }
 function sample(p){
   const mLat = 0.0004, mLon = 0.0005; let best = null;
-  for(const s of S.segs.values()){
+  for(const s of segsNear(p, mLon)){
     if(p[0] < s.bb[0]-mLat || p[0] > s.bb[2]+mLat || p[1] < s.bb[1]-mLon || p[1] > s.bb[3]+mLon) continue;
     const r = project(p, s);
     if(r.d < CFG.SNAP_M && (!best || r.d < best.r.d)) best = {s, r};
@@ -1036,7 +1060,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03d`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03e`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -1180,7 +1204,12 @@ if(APP) APP.addListener('backButton', () => { if($('#sheet').classList.contains(
 $('#bRank').onclick = () => showRanking('blocks');
 $('#bArmy').onclick = () => { if(S.visitor){ showDownload(); return; } showArmy(); };
 if(VIEW) $('#bArmy').hidden = true;
-$('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('Todavía no tengo tu ubicación'); };
+$('#bCenter').onclick = () => { S.freeUntil = 0; if(S.pos) map.setView(S.pos, 17); else status('Todavía no tengo tu ubicación'); };
+// Si movés o hacés zoom en el mapa con el dedo, deja de seguirte por 30 s (o hasta que toques "centrar")
+S.freeUntil = 0;
+map.on('dragstart', () => { S.freeUntil = Date.now() + 30000; });
+map.getContainer().addEventListener('touchstart', e => { if(e.touches.length > 1) S.freeUntil = Date.now() + 30000; }, {passive:true});
+map.on('drag zoomend', () => { if(S.freeUntil > Date.now()) S.freeUntil = Date.now() + 30000; });
 
 (async () => {
   try{ const st = Number(localStorage.getItem('cuadras_stride')); if(st) CFG.STRIDE_M = st; }catch(e){}
