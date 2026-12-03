@@ -593,6 +593,14 @@ async function conquer(s, p){
     const r = await store.conquer(s, p);
     if(r.ok === false) return undo(r.reason || 'rechazado');
     const nm = s.name ? s.name : 'la cuadra';
+    if(r.protected){
+      if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
+      S.me.blocks = Math.max(0, S.me.blocks-1); S.session.blocks = Math.max(0, S.session.blocks-1);
+      const c = S.cover.get(s.id); if(c){ c.fill(0); c.claimed = 0; }
+      toast(`🛡 ${r.owner_name || 'Otro jugador'} acaba de conquistar ${nm}: queda protegida ${Math.max(1, Math.ceil((r.seconds_left || 120)/60))} min más. Volvé a pasar después.`, 'lose');
+      applyState(r); hud();
+      return;
+    }
     if(r.defended){
       if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
       S.me.blocks = Math.max(0, S.me.blocks-1); S.session.blocks = Math.max(0, S.session.blocks-1);
