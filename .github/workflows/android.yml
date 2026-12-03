@@ -28,6 +28,23 @@ jobs:
       - name: Aceptar licencias de Android (el SDK ya viene instalado en el runner)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Usar el espejo de Maven Central de Google (Maven Central limita a los runners de GitHub)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def swap = { RepositoryHandler repos ->
+            repos.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) { r.url = MIRROR }
+            }
+          }
+          settingsEvaluated { s -> swap(s.pluginManagement.repositories) }
+          allprojects { p ->
+            swap(p.buildscript.repositories)
+            swap(p.repositories)
+          }
+          GRADLE
+
       - name: Instalar dependencias
         run: npm ci
 
