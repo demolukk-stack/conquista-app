@@ -13,7 +13,10 @@ window.CUADRAS_CONFIG = {
   DEFAULT_CENTER: [-27.4514, -58.9867],        // donde abre el mapa si no hay GPS
   COUPON_COINS: 100,   // monedas para un 10 % de descuento (25 km como mínimo)
   CLAIM_COVER: 0.7,    // % de la cuadra que hay que recorrer para conquistarla
-  MAX_SPEED_KMH: 15,   // más rápido que esto no cuenta (bici, auto, colectivo)
+  WALK_MAX_KMH: 7.5,   // caminando: cuenta siempre (con GPS alcanza)
+  RUN_MAX_KMH: 20,     // trotando/corriendo: cuenta hasta acá si el celular detecta pasos de trote
+  NOSENSOR_MAX_KMH: 12,// si el celular no tiene contador de pasos (o no dio permiso), trote suave hasta acá
+  MIN_RUN_CADENCE: 110,// pasos por minuto para que sea trote (un trote real anda entre 150 y 180)
   ALLOW_SIM: false     // en modo online, permitir "simular caminata" (solo para pruebas)
 };
 

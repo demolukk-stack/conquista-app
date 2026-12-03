@@ -2,7 +2,7 @@
 const CFG = Object.assign({
   SUPABASE_URL:'', SUPABASE_ANON_KEY:'', DEFAULT_CENTER:[-27.4514,-58.9867],
   FETCH_RADIUS_M:700, SNAP_M:22, CLAIM_COVER:0.7, MIN_SEG_M:25, BIN_M:12,
-  MAX_SPEED_KMH:15, MAX_ACC_M:35, MAX_GAP_S:20, STRIDE_M:0.75, PLACE_R:30,
+  WALK_MAX_KMH:7.5, RUN_MAX_KMH:20, NOSENSOR_MAX_KMH:12, MIN_RUN_CADENCE:110, VEHICLE_KMH:22, MAX_ACC_M:35, MAX_GAP_S:20, STRIDE_M:0.75, PLACE_R:30,
   ALLOW_SIM:false, SIM_SPEED_MS:3.5, COUPON_COINS:100, WEB_PLAY:false
 }, window.CUADRAS_CONFIG || {});
 const DEMO = !CFG.SUPABASE_URL;
@@ -12,6 +12,7 @@ const VIEW = !NATIVE && !CFG.WEB_PLAY;                                       // 
 const BG = NATIVE ? CAP.registerPlugin('BackgroundGeolocation') : null;
 const LN = NATIVE ? CAP.registerPlugin('LocalNotifications') : null;
 const APP = NATIVE ? CAP.registerPlugin('App') : null;
+const STEPS = NATIVE ? CAP.registerPlugin('Steps') : null;   // contador de pasos del celular (distingue trote de moto/auto)
 const CHTTP = NATIVE ? CAP.registerPlugin('CapacitorHttp') : null;   // HTTP nativo: sigue andando con la app en segundo plano
 const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
@@ -648,6 +649,55 @@ async function maybeFetch(p){
   }finally{ S.fetching = false; }
 }
 
+/* ---------- caminar, trotar o ir en vehículo ---------- */
+// Velocidad promedio de los últimos ~10 s (evita saltos del GPS) + pasos reales del sensor del celular.
+// Un auto o una moto pueden ir lento, pero no dan pasos: sin pasos de trote, lo rápido no cuenta.
+const G = {trk:[], log:[], sensor:null, vehUntil:0, mode:'', base:null, pool:0, allow:0};
+async function stepsStart(){
+  if(!STEPS || G.sensor !== null) return;
+  try{ const r = await STEPS.start(); G.sensor = !!r.available; LOGF('contador de pasos: ' + (r.available ? 'activo' : (r.reason || 'no disponible'))); }
+  catch(e){ G.sensor = false; LOGF('contador de pasos: ' + (e.message || e)); }
+}
+async function stepsPoll(){
+  if(!G.sensor) return;
+  try{
+    const r = await STEPS.get(); if(!(r.steps >= 0)) return;
+    const now = Date.now(); G.log.push({t:now, s:r.steps}); while(G.log.length && now - G.log[0].t > 120000) G.log.shift();
+    if(G.base === null) G.base = r.steps;
+    if(r.steps > G.base){ G.pool += r.steps - G.base; G.base = r.steps; }
+  }catch(e){}
+}
+function cadence(){   // pasos por minuto en los últimos ~45 s (null si todavía no hay datos)
+  if(!G.sensor || G.log.length < 2) return null;
+  const last = G.log[G.log.length-1], now = Date.now();
+  let ref = null; for(const e of G.log) if(now - e.t <= 60000 && last.t - e.t >= 15000){ ref = e; break; }
+  if(!ref) return null;
+  return (last.s - ref.s) / ((now - ref.t) / 60000);
+}
+function avgKmh(p, ts){
+  G.trk.push({p, t:ts}); while(G.trk.length > 2 && ts - G.trk[0].t > 12000) G.trk.shift();
+  const a = G.trk[0]; if(ts - a.t < 6000) return null;
+  let d = 0; for(let i=1;i<G.trk.length;i++) d += dist(G.trk[i-1].p, G.trk[i].p);
+  return d / ((ts - a.t)/1000) * 3.6;
+}
+function gait(kmh, avg){
+  const now = Date.now(), v = avg === null ? kmh : avg;
+  if(avg !== null && avg > CFG.VEHICLE_KMH) G.vehUntil = now + 120000;
+  if(now < G.vehUntil) return {ok:false, mode:'veh', msg:`🚗 Parece que vas en vehículo: no cuenta. Bajate y caminá o trotá`};
+  if(kmh > 45) return {ok:false, mode:'', msg:'Salto del GPS, lo ignoro'};
+  if(v <= CFG.WALK_MAX_KMH) return {ok:true, mode:'walk'};
+  if(v > CFG.RUN_MAX_KMH) return {ok:false, mode:'veh', msg:`A ${Math.round(v)} km/h no cuenta: solo caminando o trotando`};
+  if(!G.sensor){
+    if(v <= CFG.NOSENSOR_MAX_KMH) return {ok:true, mode:'run'};
+    return {ok:false, mode:'veh', msg:`A ${Math.round(v)} km/h no cuenta. Para trotar más rápido, dale permiso de "Actividad física" a Conquista`};
+  }
+  const c = cadence();
+  if(c === null) return {ok:false, mode:'chk', msg:'🏃 Verificando que estés trotando…'};
+  if(c >= CFG.MIN_RUN_CADENCE) return {ok:true, mode:'run'};
+  return {ok:false, mode:'veh', msg:`No detecto pasos de trote a ${Math.round(v)} km/h: en bici, moto o auto no cuenta`};
+}
+const MODE_TXT = {walk:'🚶 Caminando: cuenta', run:'🏃 Trotando: ¡cuenta igual que caminar!'};
+
 /* ---------- GPS y conquista ---------- */
 function onFix(lat, lon, acc, ts){
   const p = [lat, lon];
@@ -669,7 +719,10 @@ function onFix(lat, lon, acc, ts){
     if(dt > CFG.MAX_GAP_S){ S.last = {p, t:ts}; return; }
     if(d < 4) return;
     const kmh = dt > 0 ? d/dt*3.6 : 999;
-    if(kmh > CFG.MAX_SPEED_KMH){ S.last = {p, t:ts}; status(`A ${Math.round(kmh)} km/h no cuenta: ¡a pie!`); return; }
+    stepsPoll();
+    const g = S.sim ? {ok:true, mode:'walk'} : gait(kmh, avgKmh(p, ts));
+    if(!g.ok){ S.last = {p, t:ts}; G.pool = 0; G.allow = 0; if(g.mode !== G.mode || Date.now() - (G.msgAt||0) > 15000){ status(g.msg); G.msgAt = Date.now(); } G.mode = g.mode; return; }
+    if(g.mode !== G.mode){ status(MODE_TXT[g.mode]); G.mode = g.mode; }
     addDistance(d);
     if(S.pend.m >= 150 && Date.now() - (S.lastFlush||0) > 25000) flush();
     const n = Math.ceil(d/8);
@@ -680,7 +733,9 @@ function onFix(lat, lon, acc, ts){
   hud();
 }
 function addDistance(d){
-  const st = d / CFG.STRIDE_M;
+  let st = d / CFG.STRIDE_M;
+  if(G.sensor && G.log.length){ G.allow += d / 0.35; st = Math.min(G.pool, G.allow); G.pool -= st; G.allow -= st; }   // pasos reales del sensor (llegan en tandas)
+  S.session.steps = (S.session.steps || 0) + st;
   S.me.m += d; S.me.steps += st; S.pend.m += d; S.pend.steps += st; S.session.m += d;
 }
 function sample(p){
@@ -779,11 +834,13 @@ const lvBlock = L => `<div class="lvup">${avatarSVG(S.me.avatar, S.me.color, L)}
 async function toggleWalk(){
   S.walking = !S.walking;
   if(S.walking){
-    S.cover.clear(); S.last = null; S.cur = null; S.session = {m:0, blocks:0, coins:0, xp0:S.me.xp}; S.lvQueue = [];
+    S.cover.clear(); S.last = null; S.cur = null; S.session = {m:0, steps:0, blocks:0, coins:0, xp0:S.me.xp}; S.lvQueue = [];
+    G.trk = []; G.vehUntil = 0; G.mode = ''; G.base = null; G.pool = 0; G.allow = 0;
     if(NATIVE){
       try{ await LN.requestPermissions(); }catch(e){}
+      await stepsStart(); stepsPoll();
       await startNativeGPS(true);
-      status('Caminando: podés bloquear el celular y guardarlo');
+      status('Caminando o trotando: podés bloquear el celular y guardarlo');
     }else{
       try{ if('wakeLock' in navigator) S.wake = await navigator.wakeLock.request('screen'); }catch(e){}
       status('Caminando: mirá el camino y dejá la pantalla encendida');
@@ -796,7 +853,7 @@ async function toggleWalk(){
     const gx = Math.round(S.me.xp - S.session.xp0);
     openSheet(`<h2>${S.session.blocks ? '¡Buena caminata, conquistador!' : 'Caminata terminada'}</h2>
       ${S.lvQueue.length ? lvBlock(S.lvQueue[S.lvQueue.length-1]) : ''}
-      <div class="big"><div><b>${fmtKm(S.session.m)}</b><span>km</span></div><div><b>${fmtN(S.session.m/CFG.STRIDE_M)}</b><span>pasos</span></div><div><b>${S.session.blocks}</b><span>cuadras</span></div><div><b>+${S.session.coins}</b><span>monedas</span></div></div>
+      <div class="big"><div><b>${fmtKm(S.session.m)}</b><span>km</span></div><div><b>${fmtN(S.session.steps || 0)}</b><span>pasos</span></div><div><b>${S.session.blocks}</b><span>cuadras</span></div><div><b>+${S.session.coins}</b><span>monedas</span></div></div>
       <p class="note">Ganaste ${gx} XP. Tus banderas quedan plantadas hasta que alguien camine esas cuadras: volvé a salir para defenderlas.</p>
       ${adCards(S.lvQueue.length ? 'Equipate como tu avatar' : 'Equipate para la próxima salida', 2)}
       <button class="close" data-close>Volver al mapa</button>`);
@@ -1060,7 +1117,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03e`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03f`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
