@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Conquista</string>
+    <string name="title_activity_main">Conquista</string>
+    <string name="package_name">ar.com.linkshop.conquista</string>
+    <string name="custom_url_scheme">ar.com.linkshop.conquista</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Caminata en curso</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
+    <string name="capacitor_background_geolocation_notification_color">#FFC400</string>
+</resources>

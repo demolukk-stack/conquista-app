@@ -1,0 +1,11 @@
+{
+  "appId": "ar.com.linkshop.conquista",
+  "appName": "Conquista",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}

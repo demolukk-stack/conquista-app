@@ -1,0 +1,9 @@
+node_modules/
+android/app/build/
+android/build/
+android/.gradle/
+android/app/conquista.jks
+*.jks
+*.keystore
+local.properties
+.idea/

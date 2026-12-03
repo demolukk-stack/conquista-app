@@ -1,0 +1,773 @@
+{
+const CFG = Object.assign({
+  SUPABASE_URL:'', SUPABASE_ANON_KEY:'', DEFAULT_CENTER:[-27.4514,-58.9867],
+  FETCH_RADIUS_M:700, SNAP_M:22, CLAIM_COVER:0.7, MIN_SEG_M:25, BIN_M:12,
+  MAX_SPEED_KMH:15, MAX_ACC_M:35, MAX_GAP_S:20, STRIDE_M:0.75, PLACE_R:30,
+  ALLOW_SIM:false, SIM_SPEED_MS:3.5, COUPON_COINS:100, WEB_PLAY:false
+}, window.CUADRAS_CONFIG || {});
+const DEMO = !CFG.SUPABASE_URL;
+const CAP = window.Capacitor;
+const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());   // dentro de la app de Android
+const VIEW = !NATIVE && !CFG.WEB_PLAY;                                       // en la web: solo mirar
+const BG = NATIVE ? CAP.registerPlugin('BackgroundGeolocation') : null;
+const LN = NATIVE ? CAP.registerPlugin('LocalNotifications') : null;
+const APP = NATIVE ? CAP.registerPlugin('App') : null;
+const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
+const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
+const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const HIGHWAYS = 'trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian';
+const CHEST_NAMES = ['Cofre del Caminante','Fuente de Energía','Tótem del Barrio','Bandera Dorada','Estación Linkshop','Cofre del Corredor','Piedra del Esfuerzo','Baúl de la Vereda'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtKm = m => (m/1000).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtN = n => Math.round(n).toLocaleString('es-AR');
+const fmtS = n => n >= 10000 ? Math.round(n/1000).toLocaleString('es-AR') + 'k' : fmtN(n);
+const safeColor = c => /^#[0-9a-f]{6}$/i.test(c||'') ? c : '#888888';
+const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
+
+/* ---------- niveles y avatar ---------- */
+const LEVELS = [
+  ['Caminante',null],['Paseador','Vincha'],['Explorador','Zapatillas pro'],['Andariego','Remera técnica'],
+  ['Corredor urbano','Gorra'],['Rastreador','Reloj deportivo'],['Conquistador','Mochila'],
+  ['Capitán del barrio','Medalla'],['Señor de las cuadras','Capa'],['Leyenda','Corona y aura']];
+const levelOf = xp => Math.floor(Math.sqrt(Math.max(0, xp)/50)) + 1;
+const xpFor = L => 50*(L-1)**2;
+const titleOf = L => L <= 10 ? LEVELS[L-1][0] : 'Leyenda nivel ' + L;
+const SKINS = ['#f2c9a0','#d9a273','#a86b45','#6b4329'];
+const HAIRS = ['Corto','Largo','Rulos','Pelado','Rodete'];
+function avatarSVG(av, color, L){
+  av = av || {}; const c = safeColor(color), sk = SKINS[av.skin|0] || SKINS[0], hc = '#2a1d14', h = av.hair|0;
+  const shirt = L >= 4 ? c : '#8a919c', shoe = L >= 3 ? '#ffc400' : '#5b6270';
+  let s = `<svg viewBox="0 -4 100 124" aria-hidden="true">`;
+  if(L >= 10) s += `<circle cx="50" cy="62" r="50" fill="#ffc400" opacity=".2"/>`;
+  s += `<ellipse cx="50" cy="113" rx="26" ry="4" fill="#000" opacity=".3"/>`;
+  if(L >= 9) s += `<path d="M34 50 L66 50 L76 104 Q50 96 24 104 Z" fill="${c}" opacity=".85"/>`;
+  if(L >= 7) s += `<rect x="28" y="50" width="44" height="27" rx="8" fill="#30343c"/>`;
+  s += `<rect x="37" y="78" width="11" height="27" rx="4" fill="#2b2e35"/><rect x="52" y="78" width="11" height="27" rx="4" fill="#2b2e35"/>`;
+  s += `<ellipse cx="41" cy="107" rx="9" ry="5" fill="${shoe}"/><ellipse cx="59" cy="107" rx="9" ry="5" fill="${shoe}"/>`;
+  if(L >= 3) s += `<path d="M35 107h10M53 107h10" stroke="#fff" stroke-width="1.6"/>`;
+  s += `<rect x="22" y="51" width="11" height="27" rx="5" fill="${shirt}"/><rect x="67" y="51" width="11" height="27" rx="5" fill="${shirt}"/>`;
+  s += `<circle cx="27.5" cy="80" r="5" fill="${sk}"/><circle cx="72.5" cy="80" r="5" fill="${sk}"/>`;
+  s += `<rect x="33" y="48" width="34" height="33" rx="9" fill="${shirt}"/>`;
+  if(L >= 7) s += `<path d="M38 49v18M62 49v18" stroke="#30343c" stroke-width="3"/>`;
+  if(L >= 4) s += `<path d="M53 53 L45 65 L51 65 L47 77 L57 62 L51 62 Z" fill="#fff"/>`;
+  if(L >= 6) s += `<rect x="22" y="69" width="11" height="6" rx="2" fill="#111"/><rect x="25" y="70.5" width="5" height="3" fill="#ffc400"/>`;
+  if(L >= 8) s += `<path d="M43 48 L50 62 L57 48" fill="none" stroke="#0a5cff" stroke-width="3"/><circle cx="50" cy="65" r="5.5" fill="#ffc400" stroke="#b37f00" stroke-width="1.2"/>`;
+  s += `<rect x="45" y="42" width="10" height="8" fill="${sk}"/><circle cx="50" cy="29" r="17" fill="${sk}"/>`;
+  const cap = `<path d="M33 28 Q33 11 50 11 Q67 11 67 28 Q60 19 50 19 Q40 19 33 28Z" fill="${hc}"/>`;
+  if(h === 0) s += cap;
+  if(h === 1) s += cap + `<rect x="30" y="22" width="7" height="25" rx="3" fill="${hc}"/><rect x="63" y="22" width="7" height="25" rx="3" fill="${hc}"/>`;
+  if(h === 2) s += [[36,20],[43,14],[51,12],[59,15],[65,22],[35,28],[66,29]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${hc}"/>`).join('');
+  if(h === 4) s += cap + `<circle cx="50" cy="9" r="7" fill="${hc}"/>`;
+  s += `<circle cx="44" cy="31" r="2.2" fill="#111"/><circle cx="56" cy="31" r="2.2" fill="#111"/><path d="M44 37 Q50 42 56 37" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round"/>`;
+  if(L >= 5) s += `<path d="M32 25 Q32 9 50 9 Q68 9 68 25 Z" fill="${c}"/><path d="M48 23 L80 25 Q78 30 66 29 L48 27 Z" fill="${c}" stroke="#000" stroke-opacity=".25"/>`;
+  else if(L >= 2) s += `<rect x="33" y="20" width="34" height="5" rx="2" fill="${c}"/>`;
+  if(L >= 10) s += `<path d="M37 13 L41 1 L46 9 L50 -1 L54 9 L59 1 L63 13 Z" fill="#ffc400" stroke="#b37f00" stroke-width="1.2"/>`;
+  return s + `</svg>`;
+}
+
+/* ---------- geometría ---------- */
+const RE = 6371000, rad = d => d*Math.PI/180;
+function dist(a,b){const dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*RE*Math.asin(Math.sqrt(h));}
+const toXY = (p,ref) => [(p[1]-ref[1])*Math.cos(rad(ref[0]))*111320, (p[0]-ref[0])*110574];
+const lerp = (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
+function makeSeg(id, coords, name){
+  const ref = coords[0], xy = coords.map(c => toXY(c,ref));
+  let len = 0; for(let i=1;i<xy.length;i++) len += Math.hypot(xy[i][0]-xy[i-1][0], xy[i][1]-xy[i-1][1]);
+  const lats = coords.map(c=>c[0]), lons = coords.map(c=>c[1]);
+  const s = {id, coords, name:name||'', xy, len, nb:Math.max(3, Math.round(len/CFG.BIN_M)),
+    bb:[Math.min(...lats),Math.min(...lons),Math.max(...lats),Math.max(...lons)]};
+  s.mid = pointAt(s, len/2);
+  return s;
+}
+function pointAt(s, d){
+  let acc = 0;
+  for(let i=1;i<s.xy.length;i++){
+    const L = Math.hypot(s.xy[i][0]-s.xy[i-1][0], s.xy[i][1]-s.xy[i-1][1]);
+    if(acc+L >= d) return lerp(s.coords[i-1], s.coords[i], L ? (d-acc)/L : 0);
+    acc += L;
+  }
+  return s.coords[s.coords.length-1];
+}
+function project(p, s){
+  const P = toXY(p, s.coords[0]); let best = {d:Infinity, along:0}, acc = 0;
+  for(let i=0;i<s.xy.length-1;i++){
+    const A=s.xy[i], B=s.xy[i+1], dx=B[0]-A[0], dy=B[1]-A[1], L2=dx*dx+dy*dy, L=Math.sqrt(L2);
+    const t = L2 ? Math.max(0, Math.min(1, ((P[0]-A[0])*dx+(P[1]-A[1])*dy)/L2)) : 0;
+    const d = Math.hypot(A[0]+t*dx-P[0], A[1]+t*dy-P[1]);
+    if(d < best.d) best = {d, along:acc+t*L};
+    acc += L;
+  }
+  return best;
+}
+
+/* ---------- calles reales (OpenStreetMap): cada tramo entre esquinas = una cuadra ---------- */
+async function fetchStreets(c){
+  const R = CFG.FETCH_RADIUS_M;
+  const q = `[out:json][timeout:25];way["highway"~"^(${HIGHWAYS})$"](around:${R},${c[0]},${c[1]});out body geom;`;
+  let data, lastErr;
+  for(const url of OVERPASS){
+    try{
+      const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if(!r.ok) throw new Error('Overpass '+r.status);
+      data = await r.json(); break;
+    }catch(e){ lastErr = e; }
+  }
+  if(!data) throw lastErr;
+  const ways = data.elements.filter(e => e.type==='way' && e.geometry && e.nodes);
+  const count = new Map();
+  for(const w of ways) for(const n of new Set(w.nodes)) count.set(n, (count.get(n)||0)+1);
+  const out = [];
+  for(const w of ways){
+    let start = 0;
+    for(let i=1;i<w.nodes.length;i++){
+      if(i === w.nodes.length-1 || count.get(w.nodes[i]) > 1){
+        const coords = w.geometry.slice(start, i+1).map(g => [g.lat, g.lon]);
+        if(coords.every(p => dist(p,c) < R*0.85)){
+          const s = makeSeg(`${w.id}_${w.nodes[start]}_${w.nodes[i]}`, coords, w.tags && w.tags.name);
+          if(s.len >= CFG.MIN_SEG_M) out.push(s);
+        }
+        start = i;
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- cofres diarios: misma regla que el servidor (sha256 de "cuadra:fecha") ---------- */
+async function dailyHash(segId, day){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(segId + ':' + day));
+  return new DataView(buf).getUint32(0);
+}
+
+/* ---------- almacenamiento: demo local ---------- */
+class LocalStore{
+  constructor(){
+    this.k = 'cuadras_demo_v2';
+    try{ this.d = JSON.parse(localStorage.getItem(this.k)); }catch(e){}
+    if(!this.d) this.d = {me:{id:'yo',name:'Vos',color:'#e6261f',avatar:{skin:0,hair:0},m:0,steps:0,xp:0,coins:0}, blocks:{}, checks:{},
+      players:{rival:{id:'rival',name:'Rival (demo)',color:'#0a5cff',avatar:{skin:2,hair:2},m:5400,steps:7200,xp:900}}};
+  }
+  save(){ try{ localStorage.setItem(this.k, JSON.stringify(this.d)); }catch(e){} }
+  who(id){ return id===this.d.me.id ? this.d.me : this.d.players[id]; }
+  own(id, uid){ const p = this.who(uid); return {id, owner:uid, name:p.name, color:p.color}; }
+  mine(){ return Object.values(this.d.blocks).filter(b => b===this.d.me.id).length; }
+  state(extra){ const m = this.d.me; return Object.assign({id:m.id, name:m.name, color:m.color, avatar:m.avatar, xp:m.xp, coins:m.coins,
+    level:levelOf(m.xp), blocks_owned:this.mine(), total_m:m.m, total_steps:m.steps}, extra||{}); }
+  async init(){ return this.state(); }
+  async me(){ return this.state(); }
+  async updateMe(p){ Object.assign(this.d.me, p); this.save(); return this.state(); }
+  async loadBlocks(segs){
+    const out = [];
+    for(const s of segs){
+      if(!(s.id in this.d.blocks)) this.d.blocks[s.id] = Math.random() < 0.15 ? 'rival' : 0;
+      const o = this.d.blocks[s.id];
+      if(o) out.push(this.own(s.id, o));
+    }
+    this.save(); return out;
+  }
+  async conquer(s){ const prev = this.d.blocks[s.id]; this.d.blocks[s.id] = this.d.me.id; this.d.me.xp += prev ? 15 : 10; this.save(); return this.state({ok:true}); }
+  async addWalk(m, steps){ this.d.me.m += m; this.d.me.steps += steps; this.d.me.xp += m/50; this.save(); return this.state({ok:true}); }
+  async checkin(pl){
+    const t = today(); const c = this.d.checks[t] || (this.d.checks = {[t]:[]}, this.d.checks[t]);
+    if(c.includes(pl.key)) return {ok:false, reason:'Ya lo abriste hoy'};
+    c.push(pl.key); this.d.me.coins += pl.coins; this.d.me.xp += 25; this.save();
+    return this.state({ok:true, gained_coins:pl.coins, gained_xp:25});
+  }
+  async places(){ return []; }
+  async redeemInfo(){ return {coins_per:100, points_per:1500}; }
+  async redeem(){ throw new Error('El canje funciona solo jugando online'); }
+  async myRedemptions(){ return []; }
+  async myCheckins(){ return (this.d.checks || {})[today()] || []; }
+  async products(){ return []; }
+  async ranking(){
+    const cnt = {}; for(const o of Object.values(this.d.blocks)) if(o) cnt[o] = (cnt[o]||0)+1;
+    return [this.d.me, ...Object.values(this.d.players)].map(p => ({id:p.id, name:p.name, color:p.color, avatar:p.avatar, m:p.m, xp:p.xp, level:levelOf(p.xp), blocks:cnt[p.id]||0}));
+  }
+  subscribe(cb){
+    setInterval(() => {
+      const mine = Object.keys(this.d.blocks).filter(k => this.d.blocks[k]===this.d.me.id);
+      if(!mine.length || Math.random() > 0.35) return;
+      const id = mine[Math.floor(Math.random()*mine.length)];
+      this.d.blocks[id] = 'rival'; this.save();
+      cb(this.own(id, 'rival'));
+    }, 45000);
+  }
+}
+
+/* ---------- almacenamiento: Supabase de Linkshop ---------- */
+// Sin login: cada celular tiene una clave secreta de jugador. Todo lo que da premios lo calcula el servidor.
+class SupaStore{
+  constructor(){ this.sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {auth:{persistSession:false}}); this.cache = new Map(); }
+  async me(){
+    try{ this.t = localStorage.getItem('conquista_token'); }catch(e){}
+    if(!this.t) return null;
+    try{ return await this.rpc('conquista_me', {p_token:this.t}); }catch(e){ return null; }
+  }
+  token(){
+    let t; try{ t = localStorage.getItem('conquista_token'); }catch(e){}
+    if(!t || t.length < 32){ t = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g,''); try{ localStorage.setItem('conquista_token', t); }catch(e){} }
+    return t;
+  }
+  async rpc(fn, args){ const {data, error} = await this.sb.rpc(fn, args); if(error) throw new Error(error.message); return data; }
+  async init(){
+    this.t = this.token();
+    return this.rpc('conquista_join', {p_token:this.t, p_name:'Caminante ' + Math.floor(1000 + Math.random()*9000), p_color:COLORS[Math.floor(Math.random()*COLORS.length)]});
+  }
+  async updateMe(p){ return this.rpc('conquista_update_me', {p_token:this.t, p_name:p.name, p_color:p.color, p_avatar:p.avatar}); }
+  async player(uid){
+    if(!this.cache.has(uid)){ const r = await this.rpc('conquista_players_public', {p_ids:[uid]}); this.cache.set(uid, r[0] || {name:'?', color:'#888888'}); }
+    return this.cache.get(uid);
+  }
+  async loadBlocks(segs, bb){
+    const ids = new Set(segs.map(s => s.id));
+    const rows = await this.rpc('conquista_blocks_in', {p_min_lat:bb[0], p_min_lon:bb[1], p_max_lat:bb[2], p_max_lon:bb[3]});
+    return rows.filter(b => ids.has(b.id)).map(b => ({id:b.id, owner:b.owner, name:b.name, color:b.color}));
+  }
+  async conquer(s, pos){
+    return this.rpc('conquista_conquer', {p_token:this.t, p_id:s.id, p_name:s.name || null, p_path:s.coords, p_len:s.len,
+      p_min_lat:s.bb[0], p_min_lon:s.bb[1], p_max_lat:s.bb[2], p_max_lon:s.bb[3], p_lat:pos[0], p_lon:pos[1]});
+  }
+  async addWalk(m, steps, pos){ return this.rpc('conquista_add_walk', {p_token:this.t, p_m:m, p_steps:steps, p_lat:pos[0], p_lon:pos[1]}); }
+  async checkin(pl, pos){ return this.rpc('conquista_checkin', {p_token:this.t, p_key:pl.key, p_lat:pos[0], p_lon:pos[1]}); }
+  async places(){ return this.rpc('conquista_places_active', {}); }
+  async myCheckins(){ return this.rpc('conquista_my_checkins', {p_token:this.t}); }
+  async ranking(by){ const r = await this.rpc('conquista_ranking', {p_by:by}); return r.map(p => ({id:p.id, name:p.name, color:p.color, avatar:p.avatar, m:Number(p.m)||0, xp:Number(p.xp)||0, level:p.level, blocks:p.blocks})); }
+  subscribe(cb){
+    this.sb.channel('conquista').on('postgres_changes', {event:'*', schema:'public', table:'conquista_blocks'}, async ({new:b}) => {
+      if(!b || !b.id) return;
+      const p = b.owner ? await this.player(b.owner) : null;
+      cb({id:b.id, owner:b.owner, name:p && p.name, color:p && p.color});
+    }).subscribe();
+  }
+  async products(){
+    const {data, error} = await this.sb.from('products').select('id,store,category,name,price,images,stock').eq('stock', true).in('store', CFG.AD_STORES || []).limit(200);
+    if(error) throw error;
+    const cats = CFG.AD_CATEGORIES || {};
+    return (data || []).filter(p => !cats[p.store] || cats[p.store].includes(p.category)).filter(p => Array.isArray(p.images) && p.images.length);
+  }
+  async redeemInfo(){ return this.rpc('conquista_redeem_info', {}); }
+  async redeem(phone, name, coins){ return this.rpc('conquista_redeem', {p_token:this.t, p_phone:phone, p_name:name, p_coins:coins}); }
+  async myRedemptions(){ return this.rpc('conquista_my_redemptions', {p_token:this.t}); }
+  playerCode(){ return this.t; }
+  async useCode(c){
+    c = (c || '').trim(); if(c.length < 32) throw new Error('Ese código no es válido');
+    try{ await this.rpc('conquista_me', {p_token:c}); }catch(e){ throw new Error('No encontramos un jugador con ese código'); }
+    localStorage.setItem('conquista_token', c); location.reload();
+  }
+  forget(){ try{ localStorage.removeItem('conquista_token'); }catch(e){} location.reload(); }
+}
+
+/* ---------- publicidad de Linkshop ---------- */
+const SHOP = (CFG.SHOP_URL || 'https://www.linkshop.com.ar').replace(/\/$/, '');
+let PRODUCTS = [];
+const imgUrl = u => !u ? '' : /^https?:/.test(u) ? u : SHOP + (u[0] === '/' ? '' : '/') + u;
+const prodUrl = p => { const u = (CFG.PRODUCT_URL || SHOP).replace('{id}', encodeURIComponent(p.id)).replace('{store}', encodeURIComponent(p.store)); return /^https?:/.test(u) ? u : SHOP + u; };
+const money = n => '$' + Math.round(Number(n)).toLocaleString('es-AR');
+function pick(n){ const a = PRODUCTS.slice(); for(let i=a.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; } return a.slice(0, n); }
+function adCards(title, n){
+  if(!PRODUCTS.length) return '';
+  return `<section class="ads"><h3>${esc(title)}<small>publicidad</small></h3><div class="adrow">${pick(n||2).map(p => `<a class="ad" href="${esc(prodUrl(p))}" target="_blank" rel="noopener"><img src="${esc(imgUrl(p.images[0]))}" alt="${esc(p.name)}" loading="lazy"><span>${esc(p.name)}</span><b>${money(p.price)}</b></a>`).join('')}</div><a class="shop" href="${esc(SHOP)}" target="_blank" rel="noopener">Ver toda la tienda →</a></section>`;
+}
+
+/* ---------- estado ---------- */
+const store = DEMO ? new LocalStore() : new SupaStore();
+const S = {me:null, segs:new Map(), owners:new Map(), cover:new Map(), places:new Map(), opened:new Set(), pos:null, last:null, walking:false,
+  fetching:false, fetchCenter:null, nextFetch:0, pend:{m:0,steps:0}, session:null, cur:null, sim:false, simTarget:null, followed:false, wake:null,
+  day:today(), lvQueue:[], rate:1500};
+
+/* ---------- mapa ---------- */
+const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEFAULT_CENTER, 16);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+const lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
+const meDot = L.circleMarker(CFG.DEFAULT_CENTER, {radius:9, color:'#fff', weight:3, fillOpacity:1, fillColor:'#e6261f'});
+const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff', opacity:.5, fillOpacity:.08, interactive:false});
+const flagIcons = {};
+const flagIcon = c => flagIcons[c] || (flagIcons[c] = L.divIcon({className:'', iconSize:[20,24], iconAnchor:[4,23],
+  html:`<svg width="20" height="24" viewBox="0 0 20 24"><path d="M4 23V2" stroke="#111" stroke-width="2.4" stroke-linecap="round"/><path d="M5 3h13l-3.5 4.5L18 12H5z" fill="${safeColor(c)}" stroke="#111" stroke-width="1.2"/></svg>`}));
+const chestIcon = (open, big) => L.divIcon({className:'', iconSize:big?[38,34]:[30,27], iconAnchor:big?[19,30]:[15,24],
+  html:`<svg viewBox="0 0 30 27" width="${big?38:30}" height="${big?34:27}" style="opacity:${open?.45:1};filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))"><rect x="2" y="10" width="26" height="14" rx="2" fill="${open?'#7a7f88':'#c98a1b'}" stroke="#4a2f05" stroke-width="1.5"/><path d="M2 11 Q2 3 15 3 Q28 3 28 11 Z" fill="${open?'#9aa0aa':'#ffc400'}" stroke="#4a2f05" stroke-width="1.5"/><rect x="12" y="9" width="6" height="7" rx="1" fill="#4a2f05"/>${big?'<circle cx="15" cy="17" r="2" fill="#ffc400"/>':''}</svg>`});
+
+function styleFor(s){
+  const o = S.owners.get(s.id);
+  if(!o) return {color:'#5b6270', weight:4, opacity:.6};
+  const mine = S.me && o.owner === S.me.id;
+  return {color:safeColor(o.color), weight:mine ? 8 : 6, opacity:mine ? .95 : .8};
+}
+function paint(s){
+  s.line.setStyle(styleFor(s));
+  const o = S.owners.get(s.id);
+  if(o){ if(s.flag) s.flag.setIcon(flagIcon(o.color)); else s.flag = L.marker(s.mid, {icon:flagIcon(o.color), interactive:false, keyboard:false}).addTo(flags); }
+  else if(s.flag){ flags.removeLayer(s.flag); s.flag = null; }
+}
+function setOwner(o, notify){
+  const prev = S.owners.get(o.id);
+  if(o.owner) S.owners.set(o.id, o); else S.owners.delete(o.id);
+  const s = S.segs.get(o.id);
+  if(s) paint(s);
+  const wasMine = prev && prev.owner === S.me.id, isMine = o.owner === S.me.id;
+  if(notify && wasMine && !isMine){
+    S.me.blocks = Math.max(0, S.me.blocks-1);
+    toast(`¡${o.name || 'Alguien'} te ganó ${s && s.name ? s.name : 'una cuadra'}! Caminala de nuevo para recuperarla.`, 'lose');
+    if(navigator.vibrate) navigator.vibrate([80,60,80]);
+  }
+  if(notify && !wasMine && isMine) S.me.blocks++;
+  if(!isMine){ const c = S.cover.get(o.id); if(c){ c.fill(0); c.claimed = 0; } }
+  hud();
+}
+
+/* ---------- lugares y cofres ---------- */
+function addPlace(pl){
+  if(S.places.has(pl.key)) return;
+  pl.marker = L.marker([pl.lat, pl.lon], {icon:chestIcon(S.opened.has(pl.key), pl.fixed), keyboard:false}).addTo(chests);
+  pl.marker.on('click', () => { if(!S.sim) toast(`${pl.name} · ${S.opened.has(pl.key) ? 'ya lo abriste hoy, volvé mañana' : `+${pl.coins} monedas al pasar caminando`}`); });
+  S.places.set(pl.key, pl);
+}
+async function addDailyChests(segs){
+  const day = S.day;
+  for(const s of segs){
+    const h = await dailyHash(s.id, day);
+    if(day !== S.day) return;
+    if(h % 25 === 0) addPlace({key:'d:'+s.id, name:CHEST_NAMES[(h>>>5) % CHEST_NAMES.length], lat:s.mid[0], lon:s.mid[1], r:CFG.PLACE_R, coins:2 + (Math.floor(h/25) % 3)*2});
+  }
+}
+async function loadFixedPlaces(){
+  try{ for(const p of await store.places()) addPlace({key:'p:'+p.id, name:p.name, lat:p.lat, lon:p.lon, r:p.radius_m, coins:p.coins, fixed:true}); }catch(e){ console.warn('lugares', e); }
+}
+async function loadOpened(){ try{ S.opened = new Set(await store.myCheckins()); for(const pl of S.places.values()) pl.marker.setIcon(chestIcon(S.opened.has(pl.key), pl.fixed)); }catch(e){} }
+async function checkPlaces(p){
+  for(const pl of S.places.values()){
+    if(S.opened.has(pl.key) || pl.busy || (pl.retry && Date.now() < pl.retry)) continue;
+    if(dist(p, [pl.lat, pl.lon]) > pl.r) continue;
+    pl.busy = true;
+    try{
+      const r = await store.checkin(pl, p);
+      if(r.ok){
+        S.opened.add(pl.key); pl.marker.setIcon(chestIcon(true, pl.fixed));
+        const cr = r.credited_coins ?? r.gained_coins, lk = (r.gained_coins||0) - (cr||0);
+        S.session.coins += r.gained_coins || 0;
+        toast(`¡${pl.name}! +${r.gained_coins} monedas${lk > 0 ? ` (${lk} en camino: se acreditan mientras caminás)` : ''} · +${r.gained_xp} XP`, 'win');
+        if(navigator.vibrate) navigator.vibrate([60,40,120]);
+        applyState(r);
+      }else if(/abriste/.test(r.reason)){ S.opened.add(pl.key); pl.marker.setIcon(chestIcon(true, pl.fixed)); }
+      else { pl.retry = Date.now() + 20000; status(r.reason); }
+    }catch(e){ pl.retry = Date.now() + 20000; console.warn(e); }
+    pl.busy = false;
+  }
+}
+setInterval(() => {   // a medianoche cambian los cofres
+  if(today() === S.day) return;
+  S.day = today();
+  for(const [k, pl] of S.places) if(k.startsWith('d:')){ chests.removeLayer(pl.marker); S.places.delete(k); }
+  S.opened.clear(); addDailyChests([...S.segs.values()]); loadOpened();
+}, 60000);
+
+/* ---------- carga de calles alrededor ---------- */
+async function maybeFetch(p){
+  if(S.fetching || Date.now() < S.nextFetch) return;
+  if(S.fetchCenter && dist(S.fetchCenter, p) < CFG.FETCH_RADIUS_M*0.45) return;
+  S.fetching = true; status('Cargando las cuadras de la zona…');
+  try{
+    const segs = await fetchStreets(p);
+    S.fetchCenter = p;
+    const fresh = segs.filter(s => !S.segs.has(s.id));
+    for(const s of fresh){
+      S.segs.set(s.id, s);
+      s.line = L.polyline(s.coords, styleFor(s)).addTo(lines);
+      s.line.on('click', () => { if(!S.sim) info(s); });
+    }
+    if(fresh.length){
+      const bb = [Math.min(...fresh.map(s=>s.bb[0])), Math.min(...fresh.map(s=>s.bb[1])), Math.max(...fresh.map(s=>s.bb[2])), Math.max(...fresh.map(s=>s.bb[3]))];
+      for(const o of await store.loadBlocks(fresh, bb)) setOwner(o, false);
+      addDailyChests(fresh);
+    }
+    status(`${S.segs.size} cuadras en juego a tu alrededor`);
+  }catch(e){
+    console.error(e); S.nextFetch = Date.now() + 15000;
+    status('No pude cargar las calles; reintento en unos segundos');
+  }finally{ S.fetching = false; }
+}
+
+/* ---------- GPS y conquista ---------- */
+function onFix(lat, lon, acc, ts){
+  const p = [lat, lon];
+  if(acc > CFG.MAX_ACC_M){ status(`GPS impreciso (±${Math.round(acc)} m), esperando mejor señal…`); return; }
+  S.pos = p; S.fixAt = Date.now();
+  meDot.setLatLng(p); accCircle.setLatLng(p).setRadius(acc);
+  if(!map.hasLayer(meDot)){ accCircle.addTo(map); meDot.addTo(map); }
+  if(!S.followed){ map.setView(p, 17); S.followed = true; }
+  else if(S.walking && !map.getBounds().pad(-0.25).contains(p)) map.panTo(p);
+  maybeFetch(p);
+  if(!S.walking){ S.last = null; return; }
+  if(S.last){
+    const d = dist(S.last.p, p), dt = (ts - S.last.t)/1000;
+    if(dt > CFG.MAX_GAP_S){ S.last = {p, t:ts}; return; }
+    if(d < 4) return;
+    const kmh = dt > 0 ? d/dt*3.6 : 999;
+    if(kmh > CFG.MAX_SPEED_KMH){ S.last = {p, t:ts}; status(`A ${Math.round(kmh)} km/h no cuenta: ¡a pie!`); return; }
+    addDistance(d);
+    if(S.pend.m >= 150 && Date.now() - (S.lastFlush||0) > 25000) flush();
+    const n = Math.ceil(d/8);
+    for(let i=1;i<=n;i++) sample(lerp(S.last.p, p, i/n));
+  }else sample(p);
+  S.last = {p, t:ts};
+  checkPlaces(p);
+  hud();
+}
+function addDistance(d){
+  const st = d / CFG.STRIDE_M;
+  S.me.m += d; S.me.steps += st; S.pend.m += d; S.pend.steps += st; S.session.m += d;
+}
+function sample(p){
+  const mLat = 0.0004, mLon = 0.0005; let best = null;
+  for(const s of S.segs.values()){
+    if(p[0] < s.bb[0]-mLat || p[0] > s.bb[2]+mLat || p[1] < s.bb[1]-mLon || p[1] > s.bb[3]+mLon) continue;
+    const r = project(p, s);
+    if(r.d < CFG.SNAP_M && (!best || r.d < best.r.d)) best = {s, r};
+  }
+  if(!best) return;
+  const s = best.s;
+  let c = S.cover.get(s.id);
+  if(!c){ c = new Uint8Array(s.nb); S.cover.set(s.id, c); }
+  c[Math.min(s.nb-1, Math.floor(best.r.along / s.len * s.nb))] = 1;
+  const frac = c.reduce((a,b) => a+b, 0) / s.nb;
+  S.cur = {s, frac};
+  const o = S.owners.get(s.id);
+  if(o && o.owner === S.me.id) c.claimed = 1;
+  if(frac >= CFG.CLAIM_COVER && !c.claimed){ c.claimed = 1; conquer(s, p); }
+}
+async function conquer(s, p){
+  const prev = S.owners.get(s.id);
+  setOwner({id:s.id, owner:S.me.id, name:S.me.name, color:S.me.color}, false);
+  S.me.blocks++; S.session.blocks++;
+  const undo = msg => {
+    if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
+    S.me.blocks = Math.max(0, S.me.blocks-1); S.session.blocks = Math.max(0, S.session.blocks-1);
+    const c = S.cover.get(s.id); if(c) c.claimed = 0;
+    toast('No se pudo conquistar: ' + msg, 'lose'); hud();
+  };
+  try{
+    const r = await store.conquer(s, p);
+    if(r.ok === false) return undo(r.reason || 'rechazado');
+    const nm = s.name ? s.name : 'la cuadra';
+    toast(prev ? `¡Le ganaste ${nm} a ${prev.name}! +15 XP` : `¡Conquistaste ${nm}! +10 XP`, 'win');
+    if(navigator.vibrate) navigator.vibrate(120);
+    applyState(r);
+  }catch(e){ console.error(e); undo(e.message || 'error de conexión'); }
+}
+async function flush(){
+  if(S.pend.m < 1 || !S.pos) return;
+  S.lastFlush = Date.now();
+  const m = Math.min(S.pend.m, 3000), st = Math.round(Math.min(S.pend.steps, 5000));
+  S.pend.m -= m; S.pend.steps = Math.max(0, S.pend.steps - st);
+  try{ applyState(await store.addWalk(m, st, S.pos)); }catch(e){ S.pend.m += m; S.pend.steps += st; }
+}
+setInterval(() => { if(S.walking) flush(); }, 30000);
+
+/* ---------- estado del jugador y niveles ---------- */
+function applyState(r){
+  if(!r || r.xp === undefined) return;
+  const before = levelOf(S.me.xp);
+  S.me.xp = Number(r.xp) || 0; S.me.coins = r.coins|0; S.me.locked = r.coins_locked|0;
+  if(r.blocks_owned !== undefined) S.me.blocks = r.blocks_owned;
+  if(r.total_m !== undefined){ S.me.m = Number(r.total_m) + S.pend.m; S.me.steps = Number(r.total_steps) + S.pend.steps; }
+  const after = levelOf(S.me.xp);
+  for(let L = before+1; L <= after; L++) levelUp(L);
+  hud();
+}
+function levelUp(L){
+  const item = L <= 10 ? LEVELS[L-1][1] : null;
+  if(navigator.vibrate) navigator.vibrate([100,50,100,50,200]);
+  if(S.walking){ S.lvQueue.push(L); toast(`¡Subiste a nivel ${L}! ${item ? 'Desbloqueaste: ' + item : ''}`, 'win'); return; }
+  openSheet(`<h2>¡Nivel ${L}!</h2>${lvBlock(L)}${adCards('Equipate como tu avatar', 2)}<button class="close" data-close>¡Seguir conquistando!</button>`);
+}
+const lvBlock = L => `<div class="lvup">${avatarSVG(S.me.avatar, S.me.color, L)}<div><b>Nivel ${L} · ${esc(titleOf(L))}</b>${L <= 10 && LEVELS[L-1][1] ? 'Desbloqueaste: ' + esc(LEVELS[L-1][1]) : 'Tu leyenda sigue creciendo'}</div></div>`;
+
+async function toggleWalk(){
+  S.walking = !S.walking;
+  if(S.walking){
+    S.cover.clear(); S.last = null; S.cur = null; S.session = {m:0, blocks:0, coins:0, xp0:S.me.xp}; S.lvQueue = [];
+    if(NATIVE){
+      try{ await LN.requestPermissions(); }catch(e){}
+      await startNativeGPS(true);
+      status('Caminando: podés bloquear el celular y guardarlo');
+    }else{
+      try{ if('wakeLock' in navigator) S.wake = await navigator.wakeLock.request('screen'); }catch(e){}
+      status('Caminando: mirá el camino y dejá la pantalla encendida');
+    }
+    if(S.pos) map.setView(S.pos, 17);
+  }else{
+    await flush();
+    if(NATIVE) startNativeGPS(false);
+    try{ S.wake && S.wake.release(); }catch(e){} S.wake = null;
+    const gx = Math.round(S.me.xp - S.session.xp0);
+    openSheet(`<h2>${S.session.blocks ? '¡Buena caminata, conquistador!' : 'Caminata terminada'}</h2>
+      ${S.lvQueue.length ? lvBlock(S.lvQueue[S.lvQueue.length-1]) : ''}
+      <div class="big"><div><b>${fmtKm(S.session.m)}</b><span>km</span></div><div><b>${fmtN(S.session.m/CFG.STRIDE_M)}</b><span>pasos</span></div><div><b>${S.session.blocks}</b><span>cuadras</span></div><div><b>+${S.session.coins}</b><span>monedas</span></div></div>
+      <p class="note">Ganaste ${gx} XP. Tus banderas quedan plantadas hasta que alguien camine esas cuadras: volvé a salir para defenderlas.</p>
+      ${adCards(S.lvQueue.length ? 'Equipate como tu avatar' : 'Equipate para la próxima salida', 2)}
+      <button class="close" data-close>Volver al mapa</button>`);
+    S.lvQueue = [];
+    status('Listo. Tocá “Empezar” cuando salgas de nuevo');
+  }
+  hud();
+}
+document.addEventListener('visibilitychange', async () => {
+  if(document.visibilityState === 'visible' && S.walking && 'wakeLock' in navigator){ try{ S.wake = await navigator.wakeLock.request('screen'); }catch(e){} }
+  if(document.visibilityState === 'hidden') flush();
+});
+
+let bgId = null;
+async function startNativeGPS(background){
+  if(bgId){ try{ await BG.removeWatcher({id:bgId}); }catch(e){} bgId = null; }
+  const opts = {requestPermissions:true, stale:false, distanceFilter:5};
+  if(background){ opts.backgroundTitle = 'Conquista está registrando tu caminata'; opts.backgroundMessage = 'Guardá el celular y seguí caminando. Tocá para volver al juego.'; }
+  bgId = await BG.addWatcher(opts, (loc, err) => {
+    if(err){
+      if(err.code === 'NOT_AUTHORIZED'){
+        openSheet(`<h2>Necesitamos tu ubicación</h2><p class="note" style="margin-top:0">Conquista usa el GPS para saber qué cuadras caminaste. Activá el permiso de ubicación para la app.</p><button class="close" id="gset">Abrir configuración</button><button data-close style="width:100%;margin-top:8px;background:none;color:var(--mute)">Ahora no</button>`);
+        $('#gset').onclick = () => BG.openSettings();
+      }else status('Sin señal de GPS');
+      return;
+    }
+    if(loc) onFix(loc.latitude, loc.longitude, Math.min(loc.accuracy || 10, 999), loc.time || Date.now());
+  });
+}
+function startGPS(){
+  if(NATIVE) return startNativeGPS(false);
+  if(VIEW){
+    if(!('geolocation' in navigator)){ maybeFetch(CFG.DEFAULT_CENTER); return; }
+    navigator.geolocation.getCurrentPosition(p => onFix(p.coords.latitude, p.coords.longitude, Math.min(p.coords.accuracy, 20), Date.now()),
+      () => maybeFetch(CFG.DEFAULT_CENTER), {enableHighAccuracy:false, timeout:10000, maximumAge:600000});
+    return;
+  }
+  if(!('geolocation' in navigator)){ status('Este navegador no tiene GPS'); maybeFetch(CFG.DEFAULT_CENTER); return; }
+  navigator.geolocation.watchPosition(
+    pos => { if(!S.sim) onFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.timestamp); },
+    err => { if(S.pos && Date.now() - (S.fixAt||0) < 15000) return; status(err.code === 1 ? 'Activá el permiso de ubicación para jugar' : 'Sin señal de GPS'); if(!S.pos) maybeFetch(CFG.DEFAULT_CENTER); },
+    {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+}
+
+/* ---------- simulación (pruebas) ---------- */
+map.on('click', e => { if(S.sim) S.simTarget = [e.latlng.lat, e.latlng.lng]; });
+map.on('moveend', () => { if(VIEW){ const c = map.getCenter(); maybeFetch([c.lat, c.lng]); } });
+setInterval(() => {
+  if(!S.sim || !S.simTarget) return;
+  const mc = map.getCenter(), cur = S.pos || [mc.lat, mc.lng];
+  const d = dist(cur, S.simTarget), stp = CFG.SIM_SPEED_MS;
+  const np = d <= stp ? S.simTarget : lerp(cur, S.simTarget, stp/d);
+  if(d <= stp) S.simTarget = null;
+  onFix(np[0], np[1], 5, Date.now());
+}, 1000);
+
+/* ---------- interfaz ---------- */
+async function loadProducts(){ try{ PRODUCTS = await store.products(); }catch(e){ console.warn('productos', e); } }
+function hud(){
+  if(!S.me) return;
+  $('#hb').textContent = fmtS(S.me.blocks);
+  $('#hk').textContent = fmtKm(S.me.m);
+  $('#hp').textContent = fmtS(S.me.steps);
+  $('#hc').textContent = fmtS(S.me.coins);
+  const L = levelOf(S.me.xp);
+  if(S.avKey !== L + S.me.color + JSON.stringify(S.me.avatar)){ S.avKey = L + S.me.color + JSON.stringify(S.me.avatar); $('#meAv').innerHTML = avatarSVG(S.me.avatar, S.me.color, L); }
+  $('#meLv').textContent = L;
+  meDot.setStyle({fillColor:safeColor(S.me.color)});
+  const go = $('#bGo'); go.textContent = VIEW ? 'DESCARGAR LA APP' : S.walking ? 'TERMINAR' : 'EMPEZAR A CAMINAR'; go.classList.toggle('on', S.walking);
+  if(VIEW && S.visitor){ $('#cn').textContent = 'Se juega con la app de Android. Acá ves el mapa y el ranking.'; $('#cp').textContent = ''; $('#cf').style.width = '0'; return; }
+  if(S.walking && S.cur){
+    const o = S.owners.get(S.cur.s.id), mine = o && o.owner === S.me.id;
+    $('#cn').textContent = (S.cur.s.name || 'Cuadra sin nombre') + (mine ? ' · tuya' : o ? ` · de ${o.name}` : ' · libre');
+    const pc = Math.min(100, Math.round(S.cur.frac / CFG.CLAIM_COVER * 100));
+    $('#cp').textContent = mine ? 'TUYA' : pc + '%';
+    $('#cf').style.width = (mine ? 100 : pc) + '%';
+  }else if(S.walking){
+    $('#cn').textContent = `Sesión: ${fmtKm(S.session.m)} km · ${S.session.blocks} cuadras. Buscá una calle…`; $('#cp').textContent = ''; $('#cf').style.width = '0';
+  }else{
+    const nx = xpFor(L+1), cu = xpFor(L);
+    $('#cn').textContent = `Nivel ${L} · ${titleOf(L)} — ${fmtN(nx - S.me.xp)} XP para el próximo`;
+    $('#cp').textContent = ''; $('#cf').style.width = Math.round((S.me.xp - cu)/(nx - cu)*100) + '%';
+  }
+}
+let stT; function status(t){ const el = $('#st'); el.textContent = t; el.hidden = false; clearTimeout(stT); stT = setTimeout(() => el.hidden = true, 6000); }
+let tT; function toast(t, kind){ const el = $('#toast'); el.textContent = t; el.className = 'toast show ' + (kind||''); clearTimeout(tT); tT = setTimeout(() => el.className = 'toast', 4200); }
+function info(s){ const o = S.owners.get(s.id); toast(`${s.name || 'Cuadra sin nombre'} · ${Math.round(s.len)} m · ${o ? 'bandera de ' + o.name : 'libre, ¡caminala!'}`); }
+function openSheet(html){ $('#panel').innerHTML = html; $('#sheet').classList.add('open'); $('#panel').scrollTop = 0; }
+function closeSheet(){ $('#sheet').classList.remove('open'); }
+$('#sheet').addEventListener('click', e => { if(e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
+
+async function showRanking(by){
+  openSheet('<h2>Ranking</h2><p class="note">Cargando…</p>');
+  let list;
+  try{ list = await store.ranking(by); }catch(e){ openSheet(`<h2>Ranking</h2><p class="note">No se pudo cargar: ${esc(e.message)}</p><button class="close" data-close>Cerrar</button>`); return; }
+  list.sort((a,b) => by==='km' ? b.m-a.m : by==='xp' ? b.xp-a.xp : b.blocks-a.blocks);
+  const val = p => by==='km' ? fmtKm(p.m)+' km' : by==='xp' ? 'Nv ' + p.level : fmtN(p.blocks)+' cuadras';
+  openSheet(`<h2>Ranking del barrio</h2>
+    <div class="tabs"><button data-by="blocks" class="${by==='blocks'?'sel':''}">Cuadras</button><button data-by="km" class="${by==='km'?'sel':''}">Km</button><button data-by="xp" class="${by==='xp'?'sel':''}">Nivel</button></div>
+    <ol class="rank">${list.length ? list.map((p,i) => `<li class="${p.id===S.me.id?'me':''}"><em>${i+1}</em>${avatarSVG(p.avatar, p.color, p.level|0 || 1)}<span>${esc(p.name)}${p.id===S.me.id?' (vos)':''}<small>Nivel ${p.level|0 || 1} · ${esc(titleOf(p.level|0 || 1))}</small></span><b>${val(p)}</b></li>`).join('') : '<li><span>Todavía no hay jugadores. ¡Sé el primero!</span></li>'}</ol>
+    ${adCards('Equipate en Linkshop', 2)}
+    <button class="close" data-close>Volver al mapa</button>`);
+  $('#panel').querySelectorAll('[data-by]').forEach(b => b.onclick = () => showRanking(b.dataset.by));
+}
+
+function showProfile(){
+  const simOk = DEMO || CFG.ALLOW_SIM, L = levelOf(S.me.xp), nx = xpFor(L+1), cu = xpFor(L);
+  let av = Object.assign({skin:0, hair:0}, S.me.avatar), color = S.me.color;
+  const draw = () => {
+    $('#pav').innerHTML = avatarSVG(av, color, L);
+    $('#panel').querySelectorAll('[data-skin]').forEach(b => b.classList.toggle('sel', +b.dataset.skin === av.skin));
+    $('#panel').querySelectorAll('[data-hair]').forEach(b => { b.classList.toggle('sel', +b.dataset.hair === av.hair); b.innerHTML = avatarSVG(Object.assign({}, av, {hair:+b.dataset.hair}), color, 1); });
+    $('#panel').querySelectorAll('[data-c]').forEach(b => b.classList.toggle('sel', b.dataset.c === color));
+  };
+  openSheet(`<div class="hero"><div id="pav"></div><div><div class="t">${esc(S.me.name)}</div><div class="s">Nivel ${L} · ${esc(titleOf(L))}</div>
+      <div class="xpbar"><i style="width:${Math.round((S.me.xp-cu)/(nx-cu)*100)}%"></i></div><div class="s">${fmtN(S.me.xp)} / ${fmtN(nx)} XP</div></div></div>
+    <div class="lvup" style="display:block"><b>${fmtN(S.me.coins)} monedas${S.me.locked ? ` <small style="font:400 13px Barlow,system-ui,sans-serif;color:var(--mute)">+${fmtN(S.me.locked)} en camino</small>` : ''}</b>
+      <div class="xpbar"><i style="width:${Math.min(100, Math.round(S.me.coins % CFG.COUPON_COINS / CFG.COUPON_COINS*100))}%"></i></div>
+      <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `¡Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a tu cuenta de Linkshop!` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop ($${fmtN(S.rate)} para gastar en la tienda)`}</div>
+      ${S.me.coins >= CFG.COUPON_COINS ? '<button class="close" id="predeem" style="margin-top:10px">Pasar monedas a puntos Linkshop</button>' : ''}
+      <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
+    <div class="unl">${LEVELS.slice(1).map(([t,it],i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
+    <p class="note">Sumás XP conquistando cuadras (+10, o +15 si se la ganás a otro), caminando (+20 por km) y abriendo cofres (+25).</p>
+    <label for="pn">Nombre de jugador</label><input type="text" id="pn" maxlength="24" value="${esc(S.me.name)}">
+    <label>Tono de piel</label><div class="sw">${SKINS.map((c,i) => `<button data-skin="${i}" style="background:${c}" aria-label="Tono ${i+1}"></button>`).join('')}</div>
+    <label>Peinado</label><div class="hairs">${HAIRS.map((n,i) => `<button data-hair="${i}" aria-label="${n}"></button>`).join('')}</div>
+    <label>Color de tu bandera y tu ropa</label><div class="sw">${COLORS.map(c => `<button data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
+    <label for="pst">Largo de tu paso (cm), para estimar pasos</label><input type="number" id="pst" min="40" max="120" value="${Math.round(CFG.STRIDE_M*100)}">
+    ${simOk ? `<label class="chk"><input type="checkbox" id="psim" ${S.sim?'checked':''}> Simular caminata (tocá el mapa para moverte)</label>` : ''}
+    ${store.playerCode ? `<label for="pcode">Tu código de jugador (para seguir en otro celular; no lo compartas)</label>
+      <div class="code"><input type="text" id="pcode" value="${esc(store.playerCode())}" readonly><button id="pcopy">Copiar</button></div>
+      <p class="note">Con este código también ves tus estadísticas en ${esc(WEB_URL.replace(/^https?:\/\//,''))}.</p>
+      <label for="pnew">¿Ya jugabas en otro celular? Pegá tu código</label>
+      <div class="code"><input type="text" id="pnew" placeholder="Código de jugador"><button id="puse">Usar</button></div>` : ''}
+    <p class="note">Monedas: 1 cada 2 km caminados, y de 2 a 6 por cofre (10 en lugares especiales). Se acreditan hasta 4 por km caminado; las de más quedan en camino hasta que sigas caminando. Cada 100 monedas se pasan a ${fmtN(S.rate)} puntos Linkshop. ${DEMO ? 'Modo demo: tus datos quedan en este celular.' : ''}</p>
+    <button class="close" id="psave">Guardar</button>`);
+  $('#panel').querySelectorAll('[data-skin]').forEach(b => b.onclick = () => { av.skin = +b.dataset.skin; draw(); });
+  $('#panel').querySelectorAll('[data-hair]').forEach(b => b.onclick = () => { av.hair = +b.dataset.hair; draw(); });
+  $('#panel').querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; draw(); });
+  draw();
+  if($('#predeem')) $('#predeem').onclick = showRedeem;
+  $('#phist').onclick = showHistory;
+  if($('#pcopy')) $('#pcopy').onclick = async () => { try{ await navigator.clipboard.writeText(store.playerCode()); toast('Código copiado'); }catch(e){ $('#pcode').select(); } };
+  if($('#puse')) $('#puse').onclick = async () => { try{ await store.useCode($('#pnew').value); }catch(e){ toast(e.message, 'lose'); } };
+  $('#psave').onclick = async () => {
+    const name = $('#pn').value.trim().slice(0,24) || S.me.name;
+    const stride = Number($('#pst').value); if(stride >= 40 && stride <= 120){ CFG.STRIDE_M = stride/100; try{ localStorage.setItem('cuadras_stride', CFG.STRIDE_M); }catch(e){} }
+    if($('#psim')){ S.sim = $('#psim').checked; if(S.sim && !S.pos){ const c = map.getCenter(); onFix(c.lat, c.lng, 5, Date.now()); } $('#demo').hidden = !(DEMO || S.sim); $('#demo').textContent = S.sim ? 'SIMULANDO · tocá el mapa' : 'MODO DEMO'; }
+    try{
+      await store.updateMe({name, color, avatar:av});
+      S.me.name = name; S.me.color = color; S.me.avatar = av;
+      for(const [id,o] of S.owners) if(o.owner === S.me.id){ o.name = name; o.color = color; const s = S.segs.get(id); if(s) paint(s); }
+      closeSheet(); hud();
+    }catch(e){ toast('No se pudo guardar: ' + e.message, 'lose'); }
+  };
+}
+
+function showDownload(){
+  openSheet(`<div class="hero">${avatarSVG({skin:1,hair:0}, '#e6261f', 5)}<div><h2>Conquista para Android</h2><div class="s">Gratis · registra tu caminata con el celular bloqueado</div></div></div>
+    <ol class="rules"><li>Tocá <b>Descargar</b>.</li><li>Abrí el archivo <b>conquista.apk</b> que se descargó.</li><li>Si Android pregunta, permití instalar apps desde tu navegador (es solo para esta instalación).</li><li>Abrí Conquista, dale permiso de ubicación y tocá <b>Empezar a caminar</b>.</li></ol>
+    <a class="close" href="${esc(APK_URL)}" download style="display:grid;place-items:center;min-height:54px;border-radius:12px;text-decoration:none">Descargar Conquista</a>
+    <p class="note">¿Tenés iPhone? Por ahora la app es solo para Android. Acá podés ver el mapa y el ranking.</p>
+    ${adCards('Equipate para salir a conquistar', 2)}
+    <button data-close style="width:100%;margin-top:8px;background:none;color:var(--mute)">Volver al mapa</button>`);
+}
+function showWebProfile(){
+  if(S.visitor){
+    openSheet(`<h2>Ver mis estadísticas</h2>
+      <p class="note" style="margin-top:0">Pegá tu código de jugador. Lo encontrás en la app, tocando tu avatar.</p>
+      <label for="pnew">Código de jugador</label><div class="code"><input type="text" id="pnew" placeholder="Código de jugador"><button id="puse">Ver</button></div>
+      <p class="note">¿Todavía no jugás? Descargá la app y empezá a conquistar tu barrio.</p>
+      <button class="close" id="pdl">Descargar la app</button>`);
+    $('#puse').onclick = async () => { $('#puse').disabled = true; try{ await store.useCode($('#pnew').value); }catch(e){ $('#puse').disabled = false; toast(e.message, 'lose'); } };
+    $('#pdl').onclick = showDownload;
+    return;
+  }
+  const L = levelOf(S.me.xp), nx = xpFor(L+1), cu = xpFor(L);
+  openSheet(`<div class="hero">${avatarSVG(S.me.avatar, S.me.color, L)}<div><div class="t">${esc(S.me.name)}</div><div class="s">Nivel ${L} · ${esc(titleOf(L))}</div>
+      <div class="xpbar"><i style="width:${Math.round((S.me.xp-cu)/(nx-cu)*100)}%"></i></div><div class="s">${fmtN(S.me.xp)} / ${fmtN(nx)} XP</div></div></div>
+    <div class="big"><div><b>${fmtN(S.me.blocks)}</b><span>cuadras</span></div><div><b>${fmtKm(S.me.m)}</b><span>km</span></div><div><b>${fmtS(S.me.steps)}</b><span>pasos</span></div><div><b>${fmtS(S.me.coins)}</b><span>monedas</span></div></div>
+    <div class="lvup" style="display:block"><b>${fmtN(S.me.coins)} monedas${S.me.locked ? ` <small style="font:400 13px Barlow,system-ui,sans-serif;color:var(--mute)">+${fmtN(S.me.locked)} en camino</small>` : ''}</b>
+      <div class="xpbar"><i style="width:${Math.min(100, Math.round(S.me.coins % CFG.COUPON_COINS / CFG.COUPON_COINS*100))}%"></i></div>
+      <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a Linkshop desde la app.` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop.`}</div>
+      <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
+    <div class="unl">${LEVELS.slice(1).map(([t,it],i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
+    <p class="note">Para caminar, editar tu avatar o canjear monedas, usá la app.</p>
+    ${adCards('Equipate como tu avatar', 2)}
+    <button class="close" data-close>Volver al mapa</button>
+    <button id="pforget" style="width:100%;margin-top:8px;background:none;color:var(--mute);font-size:14px">Dejar de ver mis datos en este navegador</button>`);
+  $('#phist').onclick = showHistory;
+  $('#pforget').onclick = () => store.forget();
+}
+function showRedeem(){
+  const max = Math.min(Math.floor(S.me.coins/CFG.COUPON_COINS), 4);
+  let saved = {}; try{ saved = JSON.parse(localStorage.getItem('conquista_contacto')) || {}; }catch(e){}
+  openSheet(`<h2>Pasar monedas a puntos Linkshop</h2>
+    <p class="note" style="margin-top:0">Cada ${CFG.COUPON_COINS} monedas = <b>${fmtN(S.rate)} puntos</b> ($${fmtN(S.rate)}) en tu cuenta de Linkshop. Los puntos quedan en tu número de teléfono, se acreditan cuando Linkshop confirma el canje y vencen a los 6 meses, como los de cualquier compra.</p>
+    <label for="rph">Tu teléfono (el mismo que usás para comprar en Linkshop)</label><input type="text" id="rph" inputmode="tel" autocomplete="tel" value="${esc(saved.phone||'')}" placeholder="Ej: 362 4123456">
+    <label for="rnm">Tu nombre</label><input type="text" id="rnm" maxlength="60" autocomplete="name" value="${esc(saved.name||'')}">
+    <label>¿Cuánto querés pasar?</label><div class="tabs" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))">${Array.from({length:max}, (_, i) => `<button data-q="${(i+1)*CFG.COUPON_COINS}" class="${i===0?'sel':''}">${fmtN((i+1)*CFG.COUPON_COINS)} monedas → ${fmtN((i+1)*S.rate)} pts</button>`).join('')}</div>
+    <p class="note">Máximo 4 canjes por mes por teléfono.</p>
+    <button class="close" id="rgo">Canjear</button><button data-close style="width:100%;margin-top:8px;background:none;color:var(--mute)">Cancelar</button>`);
+  let q = CFG.COUPON_COINS;
+  $('#panel').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { q = +b.dataset.q; $('#panel').querySelectorAll('[data-q]').forEach(x => x.classList.toggle('sel', x === b)); });
+  $('#rgo').onclick = async () => {
+    const phone = $('#rph').value.trim(), name = $('#rnm').value.trim();
+    if(phone.replace(/\D/g,'').length < 8){ toast('Revisá el teléfono', 'lose'); return; }
+    $('#rgo').disabled = true; $('#rgo').textContent = 'Canjeando…';
+    try{
+      const r = await store.redeem(phone, name, q);
+      try{ localStorage.setItem('conquista_contacto', JSON.stringify({phone, name})); }catch(e){}
+      applyState(r);
+      openSheet(`<h2>¡Listo! ${fmtN(r.points)} puntos en camino</h2>
+        <p class="note" style="margin-top:0">Pasaste ${fmtN(q)} monedas a puntos Linkshop. Se acreditan en tu número cuando Linkshop confirme el canje; después los usás en la tienda como cualquier punto.</p>
+        ${adCards('¿En qué los vas a usar?', 2)}<button class="close" data-close>Volver al mapa</button>`);
+    }catch(e){ $('#rgo').disabled = false; $('#rgo').textContent = 'Canjear'; toast(e.message, 'lose'); }
+  };
+}
+async function showHistory(){
+  let list = [];
+  try{ list = await store.myRedemptions(); }catch(e){ toast(e.message, 'lose'); return; }
+  const st = {pendiente:'Esperando confirmación', acreditado:'Acreditado ✓', cancelado:'Cancelado (monedas devueltas)'};
+  openSheet(`<h2>Mis canjes</h2><ol class="rank">${list.length ? list.map(x => `<li style="grid-template-columns:minmax(0,1fr) auto"><span>${fmtN(x.coins)} monedas → ${fmtN(x.points)} puntos<small>${new Date(x.created_at).toLocaleDateString('es-AR')} · ${esc(x.phone_masked)} · ${st[x.status] || esc(x.status)}</small></span><b></b></li>`).join('') : '<li style="grid-template-columns:1fr"><span>Todavía no hiciste canjes.</span></li>'}</ol>
+    <button class="close" data-close>Volver</button>`);
+}
+
+$('#bGo').onclick = () => VIEW ? showDownload() : toggleWalk();
+$('#bMe').onclick = () => VIEW ? showWebProfile() : showProfile();
+if(APP) APP.addListener('backButton', () => { if($('#sheet').classList.contains('open')) closeSheet(); else APP.minimizeApp(); });
+$('#bRank').onclick = () => showRanking('blocks');
+$('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('Todavía no tengo tu ubicación'); };
+
+(async () => {
+  try{ const st = Number(localStorage.getItem('cuadras_stride')); if(st) CFG.STRIDE_M = st; }catch(e){}
+  $('#demo').hidden = !DEMO;
+  let r;
+  try{ r = VIEW ? await store.me() : await store.init(); }
+  catch(e){ console.error(e); status('No pude conectar con el servidor: ' + e.message); return; }
+  if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
+  S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
+    m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0};
+  hud();
+  store.subscribe(o => setOwner(o, true));
+  loadProducts();
+  try{ S.rate = Number((await store.redeemInfo()).points_per) || 1500; }catch(e){}
+  await loadOpened();
+  loadFixedPlaces();
+  let seen = false; try{ seen = localStorage.getItem('conquista_welcome') === '1'; }catch(e){}
+  if(!seen && VIEW){
+    openSheet(`<div class="hero">${avatarSVG({skin:2,hair:2}, '#0a5cff', 7)}<div><h2>Conquistá tu ciudad caminando</h2></div></div>
+      <ol class="rules"><li>Descargá la app de Android y caminá por la ciudad.</li><li>Cada cuadra que recorrés queda con tu bandera; si otro la camina, te la gana.</li><li>Abrí cofres, juntá monedas y pasalas a puntos Linkshop.</li></ol>
+      <p class="note">Acá en la web ves el mapa con las cuadras de todos, el ranking y tus estadísticas.</p>
+      <button class="close" id="wdl">Descargar la app</button><button data-close id="wok" style="width:100%;margin-top:8px;background:none;color:var(--mute)">Ver el mapa</button>`);
+    $('#wdl').onclick = () => { try{ localStorage.setItem('conquista_welcome', '1'); }catch(e){} showDownload(); };
+    $('#wok').addEventListener('click', () => { try{ localStorage.setItem('conquista_welcome', '1'); }catch(e){} });
+  }else if(!seen){
+    openSheet(`<div class="hero">${avatarSVG(S.me.avatar, S.me.color, 1)}<div><h2>Conquistá tu ciudad caminando</h2></div></div>
+      <ol class="rules"><li>Tocá <b>Empezar a caminar</b> y guardá el celular: la app sigue contando aunque lo bloquees.</li><li>Recorré una cuadra casi entera y plantás tu bandera.</li><li>Si otro jugador camina tu cuadra, te la gana. ¡Defendela!</li><li>Ganá monedas caminando y pasando por los <b>cofres</b> del mapa (cambian todos los días). Cada 100 monedas las pasás a puntos Linkshop para gastar en la tienda.</li><li>Sumá XP, subí de nivel y equipá a tu avatar.</li></ol>
+      <p class="note">Mirá el camino, no la pantalla, y cruzá por las esquinas. Solo cuenta a pie: en bici o en auto no suma. Guardamos tus cuadras, tus km y los cofres que abriste, no tu recorrido.</p>
+      <p class="note">Tocá tu avatar abajo a la derecha para personalizarlo. Un juego de <b>Linkshop</b>.</p>
+      <button class="close" data-close id="wok">¡Vamos!</button>`);
+    $('#wok').addEventListener('click', () => { try{ localStorage.setItem('conquista_welcome', '1'); }catch(e){} });
+  }
+  startGPS();
+})();
+}

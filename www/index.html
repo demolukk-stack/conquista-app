@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#15171c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Conquista · Linkshop</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap">
+<script src="config.js"></script>
+<style>
+:root{--asph:#15171c;--asph2:#23262e;--chalk:#f4f1ea;--sign:#ffc400;--mute:#9aa0aa;--warn:#e6261f}
+*{box-sizing:border-box;margin:0;min-width:0}
+html,body{height:100%;background:var(--asph);color:var(--chalk);font:15px/1.4 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#map{position:fixed;inset:0;background:#2b2e35}
+.leaflet-control-attribution{font-size:10px}
+.hud{position:fixed;top:0;left:0;right:0;z-index:500;padding:calc(env(safe-area-inset-top) + 10px) 10px 14px;background:linear-gradient(var(--asph) 72%,transparent);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.stat{background:var(--asph2);border-radius:12px;padding:7px 8px;border-bottom:3px solid var(--sign)}
+.stat b{display:block;font:800 clamp(20px,6.4vw,28px)/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat span{font-size:11px;color:var(--mute);white-space:nowrap}
+.stat.coin{border-color:#f0a500}.stat.coin b{color:var(--sign)}
+.status{position:fixed;z-index:500;top:calc(env(safe-area-inset-top) + 80px);left:50%;transform:translateX(-50%);background:rgba(21,23,28,.88);padding:5px 14px;border-radius:99px;font-size:13px;color:var(--mute);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+.spon{position:fixed;z-index:500;left:10px;top:calc(env(safe-area-inset-top) + 114px);background:rgba(21,23,28,.9);color:var(--chalk);font-size:12px;padding:5px 10px;border-radius:99px;text-decoration:none;border:1px solid #3a3e48}
+.spon b{color:var(--sign)}
+.demo{position:fixed;z-index:500;right:10px;top:calc(env(safe-area-inset-top) + 114px);background:var(--sign);color:#111;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px}
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:500;padding:18px 12px calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(transparent,var(--asph) 28%)}
+.cur{background:var(--asph2);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.cur .row{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.cur .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cur .pc{font:800 18px 'Barlow Condensed',sans-serif;color:var(--sign);white-space:nowrap}
+.track{height:10px;background:#000;border-radius:99px;margin-top:6px;overflow:hidden}
+.fill{height:100%;width:0;background:var(--sign);transition:width .4s}
+.btns{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px}
+button{font:inherit;color:inherit;border:0;border-radius:12px;min-height:54px;min-width:54px;background:var(--asph2);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+.go{background:var(--sign);color:#111;font:800 22px 'Barlow Condensed',sans-serif;letter-spacing:.3px}
+.go.on{background:var(--warn);color:#fff}
+.ic{display:grid;place-items:center}.ic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.me{position:relative;padding:0;overflow:visible}
+.me svg{width:46px;height:54px}
+.lv{position:absolute;right:-4px;top:-6px;background:var(--sign);color:#111;font:800 13px/1 'Barlow Condensed',sans-serif;border-radius:99px;padding:4px 6px;border:2px solid var(--asph)}
+.toast{position:fixed;z-index:900;left:50%;bottom:calc(env(safe-area-inset-bottom) + 170px);transform:translate(-50%,20px);opacity:0;background:var(--chalk);color:#111;padding:12px 16px;border-radius:14px;font-weight:600;max-width:90vw;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.win{background:var(--sign)}.toast.lose{background:var(--warn);color:#fff}
+.sheet{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:none;align-items:flex-end}
+.sheet.open{display:flex}
+.panel{width:100%;max-height:86vh;overflow:auto;background:var(--asph);border-radius:20px 20px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)}
+.panel h2{font:800 30px/1.05 'Barlow Condensed',sans-serif;margin-bottom:12px;text-wrap:balance}
+.tabs{display:flex;gap:8px;margin-bottom:12px}.tabs button{flex:1;min-height:44px}.tabs button.sel{background:var(--sign);color:#111;font-weight:600}
+.rank{list-style:none;padding:0}
+.rank li{display:grid;grid-template-columns:24px 34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--asph2)}
+.rank li.me{background:var(--asph2);border-radius:10px}
+.rank em{font-style:normal;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
+.rank svg{width:34px;height:40px}
+.rank span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rank span small{display:block;color:var(--mute);font-size:12px}
+.rank b{font:800 18px 'Barlow Condensed',sans-serif;white-space:nowrap}
+.hero{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;margin-bottom:6px}
+.hero svg{width:120px;height:144px}
+.hero .t{font:800 26px/1.05 'Barlow Condensed',sans-serif}
+.hero .s{color:var(--mute);font-size:14px;margin-top:4px}
+.xpbar{height:12px;background:#000;border-radius:99px;margin-top:10px;overflow:hidden}.xpbar i{display:block;height:100%;background:var(--sign)}
+.unl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.unl span{font-size:12px;padding:4px 8px;border-radius:99px;background:var(--asph2);color:var(--mute)}
+.unl span.on{background:var(--sign);color:#111;font-weight:600}
+label{display:block;font-size:13px;color:var(--mute);margin:14px 0 6px}
+input[type=text],input[type=number]{width:100%;font:16px Barlow,sans-serif;padding:12px;border-radius:10px;border:1px solid #3a3e48;background:var(--asph2);color:var(--chalk)}
+.sw{display:flex;flex-wrap:wrap;gap:10px}
+.sw button{width:44px;min-width:44px;min-height:44px;border-radius:50%;border:3px solid transparent}
+.sw button.sel{border-color:var(--chalk)}
+.hairs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.hairs button{min-height:64px;border:3px solid transparent;padding:2px}.hairs button.sel{border-color:var(--sign)}
+.hairs svg{width:100%;height:56px}
+.chk{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:15px;color:var(--chalk)}
+.chk input{width:22px;height:22px}
+.close{width:100%;margin-top:18px;background:var(--sign);color:#111;font-weight:600}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.big{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:4px 0 14px}
+.big div{background:var(--asph2);border-radius:12px;padding:9px 8px;border-bottom:3px solid var(--sign)}
+.big b{display:block;font:800 26px/1 'Barlow Condensed',sans-serif;white-space:nowrap}.big span{font-size:11px;color:var(--mute)}
+.lvup{display:flex;gap:14px;align-items:center;background:var(--asph2);border-radius:14px;padding:10px;margin-bottom:12px}
+.lvup svg{width:80px;height:96px;flex:none}
+.lvup b{display:block;font:800 22px/1.1 'Barlow Condensed',sans-serif;color:var(--sign)}
+.ads{margin-top:18px;border-top:1px solid var(--asph2);padding-top:14px}
+.ads h3{font:800 20px 'Barlow Condensed',sans-serif;margin-bottom:10px}
+.ads h3 small{font:400 12px Barlow,sans-serif;color:var(--mute);margin-left:6px}
+.adrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ad{display:block;background:#fff;color:#111;border-radius:12px;overflow:hidden;text-decoration:none}
+.ad img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#eee}
+.ad span{display:block;padding:8px 10px 0;font-size:14px;line-height:1.25;height:2.6em;overflow:hidden}
+.ad b{display:block;padding:4px 10px 10px;font:800 20px 'Barlow Condensed',sans-serif}
+.shop{display:block;text-align:center;margin-top:10px;color:var(--sign);font-weight:600;padding:10px}
+.rules{padding-left:20px;margin:0 0 12px}.rules li{margin:6px 0}
+.code{display:flex;gap:8px}.code input{flex:1}.code button{min-height:46px;padding:0 14px}
+@media (prefers-reduced-motion:reduce){.toast,.fill{transition:none}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Mapa de cuadras"></div>
+
+<div class="hud">
+  <div class="stat"><b id="hb">0</b><span>cuadras</span></div>
+  <div class="stat"><b id="hk">0,00</b><span>km</span></div>
+  <div class="stat"><b id="hp">0</b><span>pasos (est.)</span></div>
+  <div class="stat coin"><b id="hc">0</b><span>monedas</span></div>
+</div>
+<div class="status" id="st">Buscando tu ubicación…</div>
+<a class="spon" href="https://www.linkshop.com.ar" target="_blank" rel="noopener">Juego de <b>Linkshop</b> · ver tienda</a>
+<div class="demo" id="demo" hidden>MODO DEMO</div>
+
+<div class="dock">
+  <div class="cur">
+    <div class="row"><span class="nm" id="cn">Empezá a caminar para conquistar cuadras</span><span class="pc" id="cp"></span></div>
+    <div class="track"><div class="fill" id="cf"></div></div>
+  </div>
+  <div class="btns">
+    <button class="ic" id="bRank" aria-label="Ranking"><svg viewBox="0 0 24 24"><path d="M8 21V11M16 21V7M12 21V3M4 21h16"/></svg></button>
+    <button class="go" id="bGo">EMPEZAR A CAMINAR</button>
+    <button class="ic" id="bCenter" aria-label="Centrar en mí"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button class="ic me" id="bMe" aria-label="Tu avatar y perfil"><span id="meAv"></span><i class="lv" id="meLv">1</i></button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
