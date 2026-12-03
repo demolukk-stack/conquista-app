@@ -291,6 +291,9 @@ class LocalStore{
   async redeem(){ throw new Error('El canje funciona solo jugando online'); }
   async myRedemptions(){ return []; }
   async myRecord(by){ return {by, rows:[]}; }
+  async setSocial(ig, pub){ return {instagram:ig || null, ig_public:pub}; }
+  async uploadPhoto(){ throw new Error('En el modo demo no se guardan fotos'); }
+  async removePhoto(){ return {photo:null}; }
   async myCheckins(){ return (this.d.checks || {})[today()] || []; }
   async products(){ return []; }
   async ranking(){
@@ -358,7 +361,7 @@ class SupaStore{
   async checkin(pl, pos){ return this.rpc('conquista_checkin', {p_token:this.t, p_key:pl.key, p_lat:pos[0], p_lon:pos[1]}); }
   async places(){ return this.rpc('conquista_places_active', {}); }
   async myCheckins(){ return this.rpc('conquista_my_checkins', {p_token:this.t}); }
-  async ranking(by){ const r = await this.rpc('conquista_ranking', {p_by:by}); return r.map(p => ({id:p.id, name:p.name, color:p.color, avatar:p.avatar, m:Number(p.m)||0, xp:Number(p.xp)||0, level:p.level, blocks:p.blocks})); }
+  async ranking(by){ const r = await this.rpc('conquista_ranking', {p_by:by}); return r.map(p => ({id:p.id, name:p.name, color:p.color, avatar:p.avatar, m:Number(p.m)||0, xp:Number(p.xp)||0, level:p.level, blocks:p.blocks, photo:p.photo, instagram:p.instagram})); }
   subscribe(cb){
     this.sb.channel('conquista').on('postgres_changes', {event:'*', schema:'public', table:'conquista_blocks'}, async ({new:b}) => {
       if(!b || !b.id) return;
@@ -381,6 +384,22 @@ class SupaStore{
   async redeem(phone, name, coins){ return this.rpc('conquista_redeem', {p_token:this.t, p_phone:phone, p_name:name, p_coins:coins}); }
   async myRedemptions(){ return this.rpc('conquista_my_redemptions', {p_token:this.t}); }
   async myRecord(by){ return this.rpc('conquista_history', {p_token:this.t, p_by:by}); }
+  async setSocial(ig, pub){ return this.rpc('conquista_set_social', {p_token:this.t, p_instagram:ig, p_ig_public:pub}); }
+  async fn(name, body){
+    const url = CFG.SUPABASE_URL + '/functions/v1/' + name;
+    let st, d;
+    if(CHTTP){
+      const r = await CHTTP.request({method:'POST', url, headers:{apikey:CFG.SUPABASE_ANON_KEY, 'Content-Type':'application/json'}, data:body, connectTimeout:15000, readTimeout:30000});
+      st = r.status; d = r.data; if(typeof d === 'string'){ try{ d = JSON.parse(d); }catch(e){} }
+    }else{
+      const r = await fetch(url, {method:'POST', headers:{apikey:CFG.SUPABASE_ANON_KEY, 'Content-Type':'application/json'}, body:JSON.stringify(body)});
+      st = r.status; d = await r.json().catch(() => ({}));
+    }
+    if(st >= 400 || (d && d.error)) throw new Error((d && d.error) || ('Error del servidor (' + st + ')'));
+    return d;
+  }
+  async uploadPhoto(dataUrl){ return this.fn('conquista-foto', {token:this.t, img:dataUrl}); }
+  async removePhoto(){ return this.fn('conquista-foto', {token:this.t, remove:true}); }
   playerCode(){ return this.t; }
   async useCode(c){
     c = (c || '').trim(); if(c.length < 32) throw new Error('Ese código no es válido');
@@ -861,6 +880,24 @@ function openSheet(html){ $('#panel').innerHTML = html; $('#sheet').classList.ad
 function closeSheet(){ $('#sheet').classList.remove('open'); }
 $('#sheet').addEventListener('click', e => { if(S.lockSheet) return; if(e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
 
+// Foto del jugador (si subió una) o su avatar
+function faceOf(p){
+  return p.photo ? `<img class="face" src="${esc(p.photo)}" alt="" loading="lazy" style="border-color:${esc(p.color || '#888')}">` : avatarSVG(p.avatar, p.color, p.level|0 || 1);
+}
+// Recorta la foto en cuadrado de 320 px y la achica a JPG liviano
+function photoToJpeg(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const S2 = 320, c = document.createElement('canvas'); c.width = c.height = S2;
+      const side = Math.min(im.naturalWidth, im.naturalHeight);
+      c.getContext('2d').drawImage(im, (im.naturalWidth-side)/2, (im.naturalHeight-side)/2, side, side, 0, 0, S2, S2);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('No se pudo leer la imagen')); };
+    im.src = url;
+  });
+}
 async function showRanking(by){
   openSheet('<h2>Ranking</h2><p class="note">Cargando…</p>');
   let list;
@@ -869,7 +906,7 @@ async function showRanking(by){
   const val = p => by==='km' ? fmtKm(p.m)+' km' : by==='xp' ? 'Nv ' + p.level : fmtN(p.blocks)+' cuadras';
   openSheet(`<h2>Ranking del barrio</h2>
     <div class="tabs"><button data-by="blocks" class="${by==='blocks'?'sel':''}">Cuadras</button><button data-by="km" class="${by==='km'?'sel':''}">Km</button><button data-by="xp" class="${by==='xp'?'sel':''}">Nivel</button></div>
-    <ol class="rank">${list.length ? list.map((p,i) => `<li class="${p.id===S.me.id?'me':''}"><em>${i+1}</em>${avatarSVG(p.avatar, p.color, p.level|0 || 1)}<span>${esc(p.name)}${p.id===S.me.id?' (vos)':''}<small>Nivel ${p.level|0 || 1} · ${esc(titleOf(p.level|0 || 1))}</small></span><b>${val(p)}</b></li>`).join('') : '<li><span>Todavía no hay jugadores. ¡Sé el primero!</span></li>'}</ol>
+    <ol class="rank">${list.length ? list.map((p,i) => `<li class="${p.id===S.me.id?'me':''}"><em>${i+1}</em>${faceOf(p)}<span>${esc(p.name)}${p.id===S.me.id?' (vos)':''}<small>Nivel ${p.level|0 || 1} · ${esc(titleOf(p.level|0 || 1))}</small>${p.instagram ? `<small><a href="https://instagram.com/${encodeURIComponent(p.instagram)}" target="_blank" rel="noopener">@${esc(p.instagram)}</a></small>` : ''}</span><b>${val(p)}</b></li>`).join('') : '<li><span>Todavía no hay jugadores. ¡Sé el primero!</span></li>'}</ol>
     ${adCards('Equipate en Linkshop', 2)}
     <button class="close" data-close>Volver al mapa</button>`);
   $('#panel').querySelectorAll('[data-by]').forEach(b => b.onclick = () => showRanking(b.dataset.by));
@@ -895,6 +932,13 @@ function showProfile(){
     <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Sumás XP conquistando cuadras (+10, o +15 si se la ganás a otro), caminando (+20 por km) y abriendo cofres (+25).</p>
     <div class="lvup" style="margin-top:12px"><div style="flex:1"><b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {name:'Sin personaje'}).name)}</b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {skill:'Elegí tu personaje'}).skill)}</div><button id="pcls" style="min-height:44px;padding:0 14px">Cambiar</button></div>
+    <label>Foto de perfil <small style="color:var(--mute);font-weight:400">(opcional, se ve en el ranking)</small></label>
+    <div class="photo"><div id="pph"></div><div style="display:flex;flex-direction:column;gap:8px;flex:1">
+      <label class="btnlike" for="pfile">${S.me.photo ? 'Cambiar foto' : 'Subir foto'}</label><input type="file" id="pfile" accept="image/*" hidden>
+      ${S.me.photo ? '<button id="pphdel" style="background:none;color:var(--mute);min-height:36px">Sacar foto</button>' : ''}</div></div>
+    <label for="pig">Tu Instagram <small style="color:var(--mute);font-weight:400">(opcional)</small></label>
+    <div class="code"><span style="align-self:center;color:var(--mute);padding-left:4px">@</span><input type="text" id="pig" maxlength="60" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="tu_usuario" value="${esc(S.me.instagram || '')}"></div>
+    <label class="chk"><input type="checkbox" id="pigpub" ${S.me.igPublic ? 'checked' : ''}> Mostrar mi Instagram en el ranking</label>
     <label for="pn">Nombre de jugador</label><input type="text" id="pn" maxlength="24" value="${esc(S.me.name)}">
     <label>Tono de piel</label><div class="sw">${SKINS.map((c,i) => `<button data-skin="${i}" style="background:${c}" aria-label="Tono ${i+1}"></button>`).join('')}</div>
     <label>Peinado</label><div class="hairs">${HAIRS.map((n,i) => `<button data-hair="${i}" aria-label="${n}"></button>`).join('')}</div>
@@ -910,6 +954,15 @@ function showProfile(){
     <button class="close" id="psave">Guardar</button>
     <button id="pdiag" style="width:100%;margin-top:8px;background:none;color:var(--mute);font-size:14px">Diagnóstico</button>`);
   $('#pdiag').onclick = showDiag;
+  $('#pph').innerHTML = S.me.photo ? `<img class="face big" src="${esc(S.me.photo)}" alt="Tu foto">` : '<div class="face big empty">Sin foto</div>';
+  $('#pfile').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; if(!f) return;
+    $('#pph').innerHTML = '<div class="face big empty">Subiendo…</div>';
+    try{ const jpg = await photoToJpeg(f); const r = await store.uploadPhoto(jpg); S.me.photo = r.photo; toast('¡Foto actualizada!'); }
+    catch(err){ toast('No se pudo subir: ' + err.message, 'lose'); }
+    showProfile();
+  };
+  if($('#pphdel')) $('#pphdel').onclick = async () => { try{ await store.removePhoto(); S.me.photo = null; }catch(err){ toast(err.message, 'lose'); } showProfile(); };
   $('#pcls').onclick = () => showClassPicker(false);
   $('#panel').querySelectorAll('[data-skin]').forEach(b => b.onclick = () => { av.skin = +b.dataset.skin; draw(); });
   $('#panel').querySelectorAll('[data-hair]').forEach(b => b.onclick = () => { av.hair = +b.dataset.hair; draw(); });
@@ -925,6 +978,8 @@ function showProfile(){
     const stride = Number($('#pst').value); if(stride >= 40 && stride <= 120){ CFG.STRIDE_M = stride/100; try{ localStorage.setItem('cuadras_stride', CFG.STRIDE_M); }catch(e){} }
     if($('#psim')){ S.sim = $('#psim').checked; if(S.sim && !S.pos){ const c = map.getCenter(); onFix(c.lat, c.lng, 5, Date.now()); } $('#demo').hidden = !(DEMO || S.sim); $('#demo').textContent = S.sim ? 'SIMULANDO · tocá el mapa' : 'MODO DEMO'; }
     try{
+      const ig = $('#pig').value.trim(), pub = $('#pigpub').checked;
+      if(ig !== (S.me.instagram || '') || pub !== S.me.igPublic){ const r = await store.setSocial(ig, pub); S.me.instagram = r.instagram || ''; S.me.igPublic = r.ig_public !== false; }
       await store.updateMe({name, color, avatar:av});
       S.me.name = name; S.me.color = color; S.me.avatar = av;
       for(const [id,o] of S.owners) if(o.owner === S.me.id){ o.name = name; o.color = color; const s = S.segs.get(id); if(s) paint(s); }
@@ -981,7 +1036,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03c`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-03d`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -1006,7 +1061,7 @@ function showWebProfile(){
     return;
   }
   const L = levelOf(S.me.xp), nx = xpFor(L+1), cu = xpFor(L);
-  openSheet(`<div class="hero">${avatarSVG(S.me.avatar, S.me.color, L)}<div><div class="t">${esc(S.me.name)}</div><div class="s">Nivel ${L} · ${esc(titleOf(L))}</div>
+  openSheet(`<div class="hero">${S.me.photo ? `<img class="face hero-ph" src="${esc(S.me.photo)}" alt="">` : avatarSVG(S.me.avatar, S.me.color, L)}<div><div class="t">${esc(S.me.name)}</div><div class="s">Nivel ${L} · ${esc(titleOf(L))}${S.me.instagram ? ` · @${esc(S.me.instagram)}` : ''}</div>
       <div class="xpbar"><i style="width:${Math.round((S.me.xp-cu)/(nx-cu)*100)}%"></i></div><div class="s">${fmtN(S.me.xp)} / ${fmtN(nx)} XP</div></div></div>
     <div class="big"><div><b>${fmtN(S.me.blocks)}</b><span>cuadras</span></div><div><b>${fmtKm(S.me.m)}</b><span>km</span></div><div><b>${fmtS(S.me.steps)}</b><span>pasos</span></div><div><b>${fmtS(S.me.coins)}</b><span>monedas</span></div></div>
     <div class="lvup" style="display:block"><b>${fmtN(S.me.coins)} monedas${S.me.locked ? ` <small style="font:400 13px Barlow,system-ui,sans-serif;color:var(--mute)">+${fmtN(S.me.locked)} en camino</small>` : ''}</b>
@@ -1141,7 +1196,7 @@ $('#bCenter').onclick = () => { if(S.pos) map.setView(S.pos, 17); else status('T
     $('#rtry').onclick = () => location.reload(); $('#rdiag').onclick = showDiag; return; }
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
-    m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0};
+    m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0, photo:r.photo || null, instagram:r.instagram || '', igPublic:r.ig_public !== false};
   S.readyRes(); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
   hud();
   store.subscribe(o => setOwner(o, true));

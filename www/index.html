@@ -65,6 +65,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sign);outline-o
 .chart .bar i{display:block;background:var(--sign);opacity:.55;border-radius:3px 3px 0 0;width:100%}
 .chart .bar.now i,.chart .bar.sel i{opacity:1}.chart .bar.sel i{background:var(--chalk)}
 .chart .bar small{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--mute);white-space:nowrap}
+.face{width:34px;height:34px;border-radius:50%;object-fit:cover;border:2px solid #888;display:block}
+.face.big{width:96px;height:96px;border-width:3px;border-color:var(--sign)}
+.face.empty{display:grid;place-items:center;background:var(--asph2);color:var(--mute);font-size:13px;text-align:center}
+.face.hero-ph{width:110px;height:110px;border-width:3px}
+.photo{display:flex;gap:14px;align-items:center;margin:6px 0 4px}
+.btnlike{display:grid;place-items:center;min-height:44px;border-radius:12px;background:var(--asph2);color:var(--chalk);font-weight:600;cursor:pointer;margin:0}
+.rank small a{color:var(--sign);text-decoration:none}
 .rank{list-style:none;padding:0}
 .rank li{display:grid;grid-template-columns:24px 34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--asph2)}
 .rank li.me{background:var(--asph2);border-radius:10px}
