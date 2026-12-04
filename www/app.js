@@ -329,6 +329,8 @@ class LocalStore{
   async setSocial(ig, pub){ return {instagram:ig || null, ig_public:pub}; }
   async clanInfo(){ return {clan:null, requests:[]}; }
   async duelsList(){ return {active:[], done:[], sent_today:0, wins:0, losses:0}; }
+  async war(){ return {rewards:[]}; }
+  async warMvps(){ return []; }
   async duelTargets(){ return []; }
   async duelChallenge(){ throw new Error('Los duelos funcionan solo jugando online'); }
   async clansList(){ return []; }
@@ -430,6 +432,9 @@ class SupaStore{
   async setSocial(ig, pub){ return this.rpc('conquista_set_social', {p_token:this.t, p_instagram:ig, p_ig_public:pub}); }
   async clanInfo(){ return this.rpc('conquista_clan_info', {p_token:this.t}); }
   async duelsList(){ return this.rpc('conquista_duels_list', {p_token:this.t}); }
+  async war(){ return this.rpc('conquista_war', {p_token:this.t}); }
+  async warClaim(){ return this.rpc('conquista_war_claim', {p_token:this.t}); }
+  async warMvps(){ return this.rpc('conquista_war_mvps', {}); }
   async duelTargets(){ return this.rpc('conquista_duel_targets', {p_token:this.t}); }
   async duelChallenge(rival, ids){ return this.rpc('conquista_duel_challenge', {p_token:this.t, p_rival:rival, p_soldiers:ids}); }
   async duelDefend(id, ids){ return this.rpc('conquista_duel_defend', {p_token:this.t, p_duel:id, p_soldiers:ids}); }
@@ -1062,12 +1067,12 @@ function photoToJpeg(file){
 async function showRanking(by){
   openSheet('<h2>Ranking</h2><p class="note">Cargando…</p>');
   let list;
-  try{ list = await store.ranking(by); }catch(e){ openSheet(`<h2>Ranking</h2><p class="note">No se pudo cargar: ${esc(e.message)}</p><button class="close" data-close>Cerrar</button>`); return; }
+  try{ [list] = await Promise.all([store.ranking(by), loadMvps()]); }catch(e){ openSheet(`<h2>Ranking</h2><p class="note">No se pudo cargar: ${esc(e.message)}</p><button class="close" data-close>Cerrar</button>`); return; }
   list.sort((a,b) => by==='km' ? b.m-a.m : by==='xp' ? b.xp-a.xp : b.blocks-a.blocks);
   const val = p => by==='km' ? fmtKm(p.m)+' km' : by==='xp' ? 'Nv ' + p.level : fmtN(p.blocks)+' cuadras';
   openSheet(`<h2>Ranking del barrio</h2>
     <div class="tabs"><button data-by="blocks" class="${by==='blocks'?'sel':''}">Cuadras</button><button data-by="km" class="${by==='km'?'sel':''}">Km</button><button data-by="xp" class="${by==='xp'?'sel':''}">Nivel</button></div>
-    <ol class="rank">${list.length ? list.map((p,i) => `<li class="${p.id===S.me.id?'me':''}"><em>${i+1}</em>${faceOf(p)}<span>${esc(p.name)}${p.id===S.me.id?' (vos)':''}<small>Nivel ${p.level|0 || 1} · ${esc(titleOf(p.level|0 || 1))}</small>${p.instagram ? `<small><a href="https://instagram.com/${encodeURIComponent(p.instagram)}" target="_blank" rel="noopener">@${esc(p.instagram)}</a></small>` : ''}</span><b>${val(p)}</b></li>`).join('') : '<li><span>Todavía no hay jugadores. ¡Sé el primero!</span></li>'}</ol>
+    <ol class="rank">${list.length ? list.map((p,i) => `<li class="${p.id===S.me.id?'me':''}"><em>${i+1}</em>${faceOf(p)}<span>${esc(p.name)}${p.id===S.me.id?' (vos)':''}${MVPS.has(p.id) ? ' ' + mvpSVG(18) : ''}<small>Nivel ${p.level|0 || 1} · ${esc(titleOf(p.level|0 || 1))}</small>${p.instagram ? `<small><a href="https://instagram.com/${encodeURIComponent(p.instagram)}" target="_blank" rel="noopener">@${esc(p.instagram)}</a></small>` : ''}</span><b>${val(p)}</b></li>`).join('') : '<li><span>Todavía no hay jugadores. ¡Sé el primero!</span></li>'}</ol>
     ${adCards('Equipate en Linkshop', 2)}
     <button class="close" data-close>Volver al mapa</button>`);
   $('#panel').querySelectorAll('[data-by]').forEach(b => b.onclick = () => showRanking(b.dataset.by));
@@ -1207,7 +1212,7 @@ const ICO = {
   trofeo:'<path d="M8 3H16V9A4 4 0 0 1 8 9ZM8 5H4.5Q4.5 10 8.5 10.5M16 5H19.5Q19.5 10 15.5 10.5M12 13V17M8.5 21H15.5L14.6 17H9.4Z"/>',
   reloj:'<circle cx="12" cy="12" r="9"/><path d="M12 7V12L15.5 14"/>'
 };
-const ico = (k, s) => `<svg viewBox="0 0 24 24" width="${s || 18}" height="${s || 18}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
+const ico = (k, s) => `<svg viewBox="0 0 24 24" width="${s || 18}" height="${s || 18}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ICO3[k]}</svg>`;
 
 /* ---------- efectos de combate (64×64) ---------- */
 const FX = {
@@ -1346,6 +1351,295 @@ async function checkDuels(){
   if(inc){ toast(`⚔ ${inc.a.name} te retó a duelo. Elegí tu defensa en Ejército → Duelos y caminá para sumar poder.`, 'lose'); store.duelSeen(inc.id).catch(() => {}); }
 }
 
+/* ---------- gráficos de la Fase 3: guerra de clanes ---------- */
+const OL = '#15171c';
+function mixC(c, to, f){
+  const h = x => (x.length === 4 ? '#' + x[1]+x[1]+x[2]+x[2]+x[3]+x[3] : x).match(/[0-9a-f]{2}/gi).map(v => parseInt(v, 16));
+  const a = h(c), b = h(to);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * f).toString(16).padStart(2, '0')).join('');
+}
+const isLight = c => { const [r,g,b] = [1,3,5].map(i => parseInt(c.slice(i, i+2), 16)); return r*.299 + g*.587 + b*.114 > 170; };
+const SHIELD_P = 'M20 2.5L35 7.4V19Q35 30.6 20 37.4Q5 30.6 5 19V7.4Z';
+
+// Estandarte de clan 60×100: cinta del clan, borde oscuro y escudo con el emblema
+function bannerSVG(c, emb, w){
+  const dk = mixC(c, '#000', .38), lt = mixC(c, '#fff', .25), fg = isLight(c) ? OL : '#f4f1ea';
+  const e = (typeof EMBLEMS !== 'undefined' && EMBLEMS[emb]) || '';
+  const zig = [0,1,2,3,4].map(i => `M${16.6+i*5.36} 21.6L${19.28+i*5.36} 18.6L${21.96+i*5.36} 21.6`).join('');
+  return `<svg viewBox="0 0 60 100" width="${w || 60}" height="${(w || 60)*100/60}" aria-hidden="true">
+  <g stroke="${OL}" stroke-width="1" stroke-linejoin="round">
+    <path d="M4.2 2.2V9.4M55.8 2.2V9.4" stroke="#5b3d2a" stroke-width="1.1" fill="none"/>
+    <path d="M3.4 5.4Q3 9 4.2 10.6Q5.2 9 4.8 5.4ZM56.6 5.4Q57 9 55.8 10.6Q54.8 9 55.2 5.4Z" fill="#3a2a1e" stroke-width=".6"/>
+    <rect x="5" y="3.6" width="50" height="3.4" rx="1.2" fill="#6b4a33"/>
+    <path d="M5.2 2.6L.8 5.3L5.2 8ZM54.8 2.6L59.2 5.3L54.8 8Z" fill="#5a4338"/>
+    ${[15.4,24,36,44.6].map(x => `<path d="M${x-1.6} 11.4V3.4Q${x-1.6} 2.4 ${x} 2.4Q${x+1.6} 2.4 ${x+1.6} 3.4V11.4" fill="${c}"/>`).join('')}
+  </g>
+  <path d="M12 11H48V93L30 77L12 93Z" fill="${c}" stroke="${OL}" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M13.9 12.9V88.77L30 74.46L46.1 88.77V12.9Z" fill="#3a3f4a"/>
+  <path d="M15.4 14.4V85.43L30 72.45L44.6 85.43V14.4Z" fill="${dk}"/>
+  <path d="M16.6 15.6V82.76L30 70.85L43.4 82.76V15.6Z" fill="#e0b04a"/>
+  <path d="M17.3 16.3V81.2L30 69.91L42.7 81.2V16.3Z" fill="${c}"/>
+  <rect x="17.3" y="16.3" width="25.4" height="6.6" fill="${mixC(c, '#000', .18)}"/>
+  <path d="${zig}" fill="none" stroke="${lt}" stroke-width=".7"/>
+  <path d="M17.3 22.9H42.7" stroke="#e0b04a" stroke-width=".8"/><path d="M17.3 23.6H42.7" stroke="${dk}" stroke-width=".7"/>
+  <path d="M18.6 25.4H41.4V50Q41.4 60.6 30 62.6Q18.6 60.6 18.6 50Z" fill="${mixC(c, '#000', .1)}" stroke="#e0b04a" stroke-width=".8"/>
+  <g transform="translate(19.2 25.6) scale(.54)"><path d="${SHIELD_P}" fill="#3a3f4a" stroke="${OL}" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M20 5.6L32.2 9.6V19Q32.2 28.6 20 34.3Q7.8 28.6 7.8 19V9.6Z" fill="${c}"/>
+    <path d="M20 5.6L32.2 9.6V11Q26 8.2 20 7.4Q14 8.2 7.8 11V9.6Z" fill="#fff" opacity=".28"/>
+    <g transform="translate(9.6 9.2) scale(2.08)"><path d="${e}" fill="${fg}" fill-rule="evenodd"/></g></g>
+</svg>`;
+}
+
+// Bastión de zona 40×40: libre (c = null, gris) o del clan (c = color)
+function bastionSVG(c, size){
+  const col = c || '#9aa3ad', dk = mixC(col, '#000', .3);
+  const tim = '#6e4a2e', st = '#a9a49b', stD = '#8f8a82', pl = '#d7d2c8', rf = '#3a3d45';
+  return `<svg viewBox="0 0 40 40" width="${size || 40}" height="${size || 40}" aria-hidden="true">
+  <ellipse cx="20" cy="35" rx="17.5" ry="2.6" fill="#000" opacity=".3"/>
+  <g stroke="${OL}" stroke-width=".6" stroke-linejoin="round">
+    <rect x="13" y="11" width="14" height="8" fill="${pl}"/>
+    <path d="M13 11H27" stroke="${rf}" stroke-width="1.2"/>
+    <path d="M17 11V19M23 11V19" stroke="${tim}" stroke-width=".9"/>
+    <rect x="18.1" y="13" width="1.8" height="2.6" rx=".9" fill="#2a2a2e" stroke-width=".3"/><rect x="20.1" y="13" width="1.8" height="2.6" rx=".9" fill="#2a2a2e" stroke-width=".3"/>
+    <path d="M4.6 12.4L10.6 5.4L16.6 12.4V22.4H4.6Z" fill="${pl}"/>
+    <path d="M23.4 12.4L29.4 5.4L35.4 12.4V22.4H23.4Z" fill="${pl}"/>
+    <path d="M10.6 5.6V12.4M7.4 12.4L10.6 8.4L13.8 12.4M4.6 12.6H16.6M4.6 17.2H16.6M8.6 12.6V22.4M12.6 12.6V22.4M29.4 5.6V12.4M26.2 12.4L29.4 8.4L32.6 12.4M23.4 12.6H35.4M23.4 17.2H35.4M24.4 17.2L27 22.4M34.4 17.2L31.8 22.4" fill="none" stroke="${tim}" stroke-width=".85"/>
+    <path d="M3.4 13.4L10.6 4.6L17.8 13.4" fill="none" stroke="${rf}" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M22.2 13.4L29.4 4.6L36.6 13.4" fill="none" stroke="${rf}" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="5.8" y="13.6" width="1.6" height="2.4" rx=".8" fill="#2a2a2e" stroke-width=".3"/><rect x="9.8" y="13.6" width="1.6" height="2.4" rx=".8" fill="#2a2a2e" stroke-width=".3"/><rect x="13.8" y="13.6" width="1.6" height="2.4" rx=".8" fill="#2a2a2e" stroke-width=".3"/>
+    ${c ? `<path d="M29.4 13.8L31.4 14.4V16.4Q31.4 18.4 29.4 19.4Q27.4 18.4 27.4 16.4V14.4Z" fill="${col}" stroke-width=".5"/>` : `<rect x="28.6" y="13.6" width="1.6" height="2.4" rx=".8" fill="#2a2a2e" stroke-width=".3"/>`}
+    <rect x="5.4" y="22.4" width="29.2" height="11.8" fill="${st}"/>
+    <path d="M12.2 19.4H27.8V23.6H12.2Z" fill="${st}"/>
+    <path d="M12.2 19.4V17.8H14.2V19.4M16.4 19.4V17.8H18.4V19.4M20.6 19.4V17.8H22.6V19.4M24.8 19.4V17.8H26.8V19.4" fill="${st}"/>
+    <path d="M16.6 34.2V29.2A3.4 3.4 0 0 1 23.4 29.2V34.2Z" fill="${stD}"/>
+    <path d="M17.6 34.2V29.4A2.4 2.4 0 0 1 22.4 29.4V34.2Z" fill="#3a2a1e"/>
+  </g>
+  <path d="M18.8 27.6V34M20 27.2V34M21.2 27.6V34M17.6 30.6H22.4" stroke="#5a3f28" stroke-width=".45"/>
+  <g fill="${stD}"><rect x="6.6" y="25" width="2.6" height=".9"/><rect x="8.8" y="30.4" width="2.6" height=".9"/><rect x="28.6" y="25.6" width="2.6" height=".9"/><rect x="30.2" y="31" width="2.6" height=".9"/><rect x="14" y="21.4" width="2.4" height=".8"/><rect x="23.2" y="21.4" width="2.4" height=".8"/></g>
+  <g stroke="${OL}" stroke-width=".5" stroke-linejoin="round">
+    <path d="M10.6 4.8V.8M29.4 4.8V.8" stroke="#3a2a1e" stroke-width=".7"/>
+    <path d="M10.9 .8Q12.8 .2 14.4 1.2Q12.8 1.6 13 2.6Q11.8 2 10.9 2.8Z" fill="${col}"/>
+    <path d="M29.7 .8Q31.6 .2 33.2 1.2Q31.6 1.6 31.8 2.6Q30.6 2 29.7 2.8Z" fill="${col}"/>
+    <path d="M10.4 22.8V35M14 22.8V35M26 22.8V35M29.6 22.8V35" stroke="#4a3322" stroke-width=".7"/>
+    <path d="M9.8 23.4H14.6M25.4 23.4H30.2" stroke="#4a3322" stroke-width=".7"/>
+    <path d="M10.8 23.6H13.6V28.6L12.2 30.2L10.8 28.6Z" fill="${col}"/>
+    <path d="M26.4 23.6H29.2V28.6L27.8 30.2L26.4 28.6Z" fill="${col}"/>
+  </g>
+  <path d="M11.4 24V28.4M27 24V28.4" stroke="${mixC(col, '#fff', .45)}" stroke-width=".45"/>
+  <path d="M13 24.2V28.4M28.6 24.2V28.4" stroke="${dk}" stroke-width=".5"/>
+</svg>`;
+}
+
+// Íconos de línea 24×24 (se suman a ICO)
+const ICO3 = {
+  guerra:'<path d="M4 21L18 5M20 21L6 5"/><path d="M18 5L19.9 9.3L15.3 8.1M6 5L4.1 9.3L8.7 8.1"/>',
+  zona:'<path d="M12 22S5 15.6 5 10A7 7 0 0 1 19 10C19 15.6 12 22 12 22Z"/><rect x="8.6" y="6.6" width="6.8" height="6.8" rx="1"/><path d="M12 6.6V13.4M8.6 10H15.4"/>',
+  kmsem:'<circle cx="5.5" cy="5.5" r="2.2"/><path d="M8 5.5H16A3.25 3.25 0 0 1 16 12H8A3.25 3.25 0 0 0 8 18.5H18"/><path d="M16 16.3L18.2 18.5L16 20.7"/>',
+  semana:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3V7M16 3V7M3.5 10H20.5M9 15L11 17L15 13"/>',
+  mvp:'<path d="M4.5 18.5L3 8.5L8 12L12 5L16 12L21 8.5L19.5 18.5Z"/><path d="M4.5 21.5H19.5"/><path d="M12 2V2.6M5 4.2L5.6 4.8M19 4.2L18.4 4.8"/>',
+  aliado:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5C2.5 16.6 5.4 14 9 14S15.5 16.6 15.5 20.5"/><path d="M15.5 4.7A3.5 3.5 0 0 1 15.5 11.3M18 14.6C20 15.5 21.5 17.6 21.5 20.5"/>'
+};
+
+// Premios 64×64
+function trofeoSVG(s){
+  return `<svg viewBox="0 0 64 64" width="${s || 64}" height="${s || 64}" aria-hidden="true"><g stroke="${OL}" stroke-width="1.4" stroke-linejoin="round">
+  <ellipse cx="32" cy="60.4" rx="16" ry="2" fill="#000" opacity=".3" stroke="none"/>
+  <rect x="19" y="50" width="26" height="10" rx="1.2" fill="#2a2d34"/><rect x="25.4" y="53" width="13.2" height="4" rx=".6" fill="#ffc62a" stroke-width=".8"/>
+  <path d="M27 50Q28 45.4 30.6 44H33.4Q36 45.4 37 50Z" fill="#f2a51b"/>
+  <path d="M29.6 44V38.8H34.4V44Z" fill="#ffc62a"/>
+  <path d="M16.6 15.4Q8 14.4 8.2 22Q8.6 29 18.4 29.6L19 26.6Q12.4 26.2 12 22Q12 18.2 17 19.2Z" fill="#ffc62a"/>
+  <path d="M47.4 15.4Q56 14.4 55.8 22Q55.4 29 45.6 29.6L45 26.6Q51.6 26.2 52 22Q52 18.2 47 19.2Z" fill="#ffc62a"/>
+  <path d="M16 13H48V20Q48 36.4 32 39Q16 36.4 16 20Z" fill="#ffc62a"/>
+  <path d="M32 13H48V20Q48 36.4 32 39Z" fill="#f2a51b" stroke="none"/>
+  <path d="M16 13H48V20Q48 36.4 32 39Q16 36.4 16 20Z" fill="none"/>
+  <path d="M19.6 16.4V21Q19.6 28.6 24.4 32.6" fill="none" stroke="#fff3b8" stroke-width="1.6" stroke-linecap="round"/>
+  <ellipse cx="32" cy="23" rx="3" ry="4" fill="#d8222a" stroke-width="1"/><ellipse cx="31" cy="21.6" rx="1" ry="1.4" fill="#ff8f8f" stroke="none"/>
+  <circle cx="24.6" cy="22.6" r="1.6" fill="#d8222a" stroke-width=".8"/><circle cx="39.4" cy="22.6" r="1.6" fill="#d8222a" stroke-width=".8"/>
+  <path d="M17 13L16 5.6L21.6 9.4L26.6 3.6L32 8.4L37.4 3.6L42.4 9.4L48 5.6L47 13Z" fill="#ffd23a"/>
+  <path d="M17 11H47V13H17Z" fill="#f2a51b" stroke-width=".9"/>
+  <g fill="#d8222a" stroke-width=".7"><circle cx="16" cy="5.6" r="1.3"/><circle cx="26.6" cy="3.6" r="1.3"/><circle cx="37.4" cy="3.6" r="1.3"/><circle cx="48" cy="5.6" r="1.3"/><circle cx="32" cy="8.4" r="1.3"/></g>
+  </g></svg>`;
+}
+const MEDAL = {oro:['#ffc62a','#f2a51b','#fff3b8','#d8222a'], plata:['#c9d0d8','#9aa3ad','#f4f6f8','#2f6fd0'], bronce:['#c97a4a','#a05a32','#eab08a','#2e9a4e']};
+function medalSVG(t, s){
+  const [a, b, h, r] = MEDAL[t];
+  return `<svg viewBox="0 0 64 64" width="${s || 64}" height="${s || 64}" aria-hidden="true"><g stroke="${OL}" stroke-width="1.4" stroke-linejoin="round">
+  <path d="M20 2H44V19L36.4 28H27.6L20 19Z" fill="${r}"/>
+  <path d="M25 2.7H28.6V26.4H25ZM35.4 2.7H39V26.4H35.4Z" fill="#f4f1ea" stroke="none"/>
+  <path d="M20 2H44V19L36.4 28H27.6L20 19Z" fill="none"/>
+  <rect x="27.4" y="26.4" width="9.2" height="6" rx="2.4" fill="none" stroke="${b}" stroke-width="2.4"/>
+  <circle cx="32" cy="45" r="15.6" fill="${a}"/>
+  <path d="M32 29.4A15.6 15.6 0 0 1 32 60.6Z" fill="${b}" stroke="none"/>
+  <circle cx="32" cy="45" r="15.6" fill="none"/>
+  <circle cx="32" cy="45" r="11.4" fill="none" stroke="${b}" stroke-width="1.6"/>
+  <path d="M32 36.4L34.6 41.8L40.4 42.6L36.2 46.6L37.2 52.4L32 49.6L26.8 52.4L27.8 46.6L23.6 42.6L29.4 41.8Z" fill="${h}" stroke="${b}" stroke-width="1"/>
+  <path d="M21.6 40Q23 35.6 27.4 33.6" fill="none" stroke="${h}" stroke-width="1.6" stroke-linecap="round"/>
+  </g></svg>`;
+}
+function cofreGuerraSVG(s){
+  const studs = (y, xs) => xs.map(x => `<circle cx="${x}" cy="${y}" r=".9"/>`).join('');
+  return `<svg viewBox="0 0 64 64" width="${s || 64}" height="${s || 64}" aria-hidden="true"><ellipse cx="32" cy="58" rx="26" ry="3" fill="#000" opacity=".35"/>
+  <g stroke="${OL}" stroke-width="1.4" stroke-linejoin="round">
+  <rect x="7" y="30" width="50" height="26" rx="1.6" fill="#7a4a2a"/>
+  <path d="M7 37H57M7 44H57M7 51H57" stroke="#5a3418" stroke-width=".9"/>
+  <path d="M7 30V22Q7 9 20 9H44Q57 9 57 22V30Z" fill="#b8202a"/>
+  <path d="M14 30V20Q14 12 22 11M50 30V20Q50 12 42 11" fill="none" stroke="#4a4d55" stroke-width="3.2"/>
+  <path d="M28.6 9.2H35.4V30H28.6Z" fill="#4a4d55"/>
+  <rect x="5.6" y="28" width="52.8" height="4.4" rx="1" fill="#4a4d55"/>
+  <rect x="5.6" y="53.6" width="52.8" height="3.6" rx="1" fill="#4a4d55"/>
+  <path d="M14 32.4V53.6M50 32.4V53.6" stroke="#4a4d55" stroke-width="3.2"/>
+  <path d="M5.6 52Q11 52 11.4 57.2H7Q5.6 57.2 5.6 55.8ZM58.4 52Q53 52 52.6 57.2H57Q58.4 57.2 58.4 55.8Z" fill="#ffc62a" stroke-width="1"/>
+  <path d="M25 30.6H39V40Q39 44.6 32 47.4Q25 44.6 25 40Z" fill="#4a4d55"/>
+  <path d="M32 33Q36.2 33 36.2 36.8Q36.2 38.8 34.8 39.4V41.2H29.2V39.4Q27.8 38.8 27.8 36.8Q27.8 33 32 33Z" fill="#e4d5b0" stroke-width=".8"/>
+  </g>
+  <g fill="${OL}"><circle cx="30.3" cy="36.8" r="1.1"/><circle cx="33.7" cy="36.8" r="1.1"/><path d="M31.4 38.9H32.6L32 38Z"/></g>
+  <g fill="#ffc62a" stroke="${OL}" stroke-width=".5">${studs(14.6, [10.6, 21, 43, 53.4])}${studs(21, [9, 21.4, 42.6, 55])}${studs(30.2, [9, 18, 23, 41, 46, 55])}${studs(55.4, [9, 18, 23, 41, 46, 55])}</g>
+  <g fill="#ffd23a"><circle cx="21.6" cy="17" r="1.3"/><circle cx="42.4" cy="17" r="1.3"/><circle cx="21.6" cy="24" r="1.3"/><circle cx="42.4" cy="24" r="1.3"/></g>
+  </svg>`;
+}
+// Insignia de MVP 48×40: corona sobre laurel
+function mvpSVG(s){
+  let lv = '';
+  for(let i = 0; i < 7; i++){
+    const th = (252 - i*15) * Math.PI/180, R = 15, x = 24 + R*Math.cos(th), y = 23 - R*Math.sin(th);
+    const tg = Math.atan2(Math.cos(th), Math.sin(th)) * 180/Math.PI, nx = Math.cos(th), ny = -Math.sin(th);
+    for(const k of [1, -1]){
+      const lx = x + nx*1.9*k, ly = y + ny*1.9*k, ang = tg - 32*k;
+      for(const m of [0, 1]){ const X = m ? 48 - lx : lx, A = m ? 180 - ang : ang;
+        lv += `<ellipse cx="${X.toFixed(2)}" cy="${ly.toFixed(2)}" rx="3.3" ry="1.5" transform="rotate(${A.toFixed(1)} ${X.toFixed(2)} ${ly.toFixed(2)})" fill="${k > 0 ? '#f2a51b' : '#ffc62a'}"/>`; }
+    }
+  }
+  return `<svg viewBox="0 0 48 44" width="${s || 48}" height="${(s || 48)*44/48}" aria-hidden="true"><g stroke="${OL}" stroke-width=".6" stroke-linejoin="round">
+  <path d="M19.4 37.4A15 15 0 0 1 9.2 19M28.6 37.4A15 15 0 0 0 38.8 19M19.4 37.4Q24 38.6 26.6 41.6M28.6 37.4Q24 38.6 21.4 41.6" fill="none" stroke="#f2a51b" stroke-width="1.5" stroke-linecap="round"/>
+  ${lv}
+  <path d="M15.6 16L14.2 5.4L19.4 9.4L24 2.4L28.6 9.4L33.8 5.4L32.4 16Z" fill="#ffc62a" stroke-width="1"/>
+  <path d="M24 2.4L28.6 9.4L33.8 5.4L32.4 16H24Z" fill="#f2a51b" stroke="none"/>
+  <path d="M15.6 16L14.2 5.4L19.4 9.4L24 2.4L28.6 9.4L33.8 5.4L32.4 16Z" fill="none" stroke-width="1"/>
+  <rect x="15.2" y="15.4" width="17.6" height="3.4" rx=".6" fill="#ffd23a" stroke-width="1"/>
+  </g></svg>`;
+}
+// Cinta para carteles ("GUERRA DECLARADA", "VICTORIA DEL CLAN"): el texto va adentro, en la tipografía del juego
+function ribbonSVG(text, w){
+  return `<svg viewBox="0 0 320 76" width="${w || 320}" height="${(w || 320)*76/320}" aria-hidden="true"><g stroke="${OL}" stroke-width="2" stroke-linejoin="round">
+  <path d="M6 40L26 26H58L56 68H22L32 54Z" fill="#d9d2c2"/><path d="M314 40L294 26H262L264 68H298L288 54Z" fill="#d9d2c2"/>
+  <path d="M40 22H72V60H40Z" fill="#c4bba8"/><path d="M280 22H248V60H280Z" fill="#c4bba8"/>
+  <path d="M50 12Q160 -2 270 12V52Q160 38 50 52Z" fill="#f4f1ea"/>
+  <path d="M50 52L72 60V48ZM270 52L248 60V48Z" fill="#a69d8a"/>
+  </g><path d="M56 17Q160 4 264 17" fill="none" stroke="#fff" stroke-width="2" opacity=".8"/>
+  <defs><path id="rbt" d="M56 39Q160 25 264 39"/></defs>
+  <text font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="${Math.min(24, Math.round(330 / Math.max(1, (text || '').length)))}" letter-spacing="1.5" fill="${OL}" text-anchor="middle"><textPath href="#rbt" startOffset="50%" textLength="${Math.min(196, (text || '').length * 12.5)}" lengthAdjust="spacingAndGlyphs">${text || ''}</textPath></text></svg>`;
+}
+
+/* ---------- guerra de clanes (Fase 3) ---------- */
+const MEDAL_NAME = {oro:'Oro', plata:'Plata', bronce:'Bronce'};
+const bastions = L.layerGroup().addTo(map);
+let WAR = null, warTimer = null, MVPS = new Set();
+const fmtLeftD = t => { const ms = new Date(t) - Date.now(); if(ms <= 0) return 'cerrando…'; const d = Math.floor(ms/864e5), h = Math.floor(ms%864e5/36e5), m = Math.floor(ms%36e5/6e4); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+function drawBastions(){
+  bastions.clearLayers();
+  if(!WAR || !WAR.war) return;
+  const w = WAR.war;
+  for(const z of w.score.zones){
+    const c = z.leader ? safeColor(w[z.leader].color) : null;
+    L.marker([z.lat, z.lon], {keyboard:false, zIndexOffset:300, icon:L.divIcon({className:'', iconSize:[44,44], iconAnchor:[22,36],
+      html:`<div class="bast">${bastionSVG(c, 44)}<i>${z.a}<b>·</b>${z.b}</i></div>`})}).on('click', () => showWar()).addTo(bastions);
+  }
+}
+function updateWarBar(){
+  let b = $('#warbar');
+  const w = WAR && WAR.war;
+  if(!w || S.visitor){ if(b) b.hidden = true; return; }
+  if(!b){ b = document.createElement('button'); b.id = 'warbar'; b.className = 'warbar'; b.setAttribute('aria-label', 'Guerra de clanes'); document.body.appendChild(b); b.onclick = () => showWar(); }
+  const me = w.me, ot = me === 'a' ? 'b' : 'a', sa = w.score[me].total, sb = w.score[ot].total;
+  b.hidden = false;
+  b.innerHTML = `${clanBadge(w[me], 22)}<b style="color:${sa >= sb ? 'var(--sign)' : 'var(--chalk)'}">${fmtN(sa)}</b><span class="wvs">VS</span><b style="color:${sb > sa ? '#ff6b6b' : 'var(--chalk)'}">${fmtN(sb)}</b>${clanBadge(w[ot], 22)}<small>${fmtLeftD(w.ends_at)}</small>`;
+}
+async function loadWar(){
+  if(S.visitor || !store.war) return null;
+  try{ WAR = await store.war(); }catch(e){ return null; }
+  updateWarBar(); drawBastions();
+  return WAR;
+}
+function warRow(label, a, b){ return `<tr><td>${a}</td><th>${label}</th><td>${b}</td></tr>`; }
+async function showWar(){
+  openSheet('<h2>Guerra de clanes</h2><p class="note">Cargando…</p>');
+  const d = await loadWar();
+  if(!d){ openSheet('<h2>Guerra de clanes</h2><p class="note">No se pudo cargar. Probá de nuevo en un rato.</p><button class="close" data-close>Cerrar</button>'); return; }
+  const rules = `<details class="rules"><summary>${ico('trofeo', 16)} Cómo se gana</summary><ul>
+    <li>Cada lunes el juego enfrenta a dos clanes de 3 miembros o más, de fuerza parecida. La guerra termina el domingo a las 23:59.</li>
+    <li><b>10 puntos por km</b> caminado (cuentan hasta 15 km por día por jugador).</li>
+    <li><b>3 puntos</b> por cuadra nueva y <b>8</b> por cada cuadra que le robás al clan rival.</li>
+    <li><b>20 puntos</b> por duelo ganado contra alguien del clan rival.</li>
+    <li><b>Zonas:</b> el clan con más cuadras en cada barrio se queda con su bastión y suma <b>100 puntos</b>.</li>
+    <li>Premios: el clan ganador se lleva la copa. Los que caminaron 5 km o más reciben un cofre de guerra (ganadores: 50 XP y 1 moneda; perdedores: 20 XP). Los 3 que más sumaron de cada clan ganan medalla, y el MVP lleva la corona una semana.</li></ul></details>`;
+  const last = d.last ? `<h3 class="sub">Última guerra</h3><div class="lastwar">${clanBadge(d.last.a, 26)}<b>${fmtN(d.last.ta)}</b><span>–</span><b>${fmtN(d.last.tb)}</b>${clanBadge(d.last.b, 26)}
+      <small>${!d.last.winner ? 'Empate' : d.last.winner === d.last.me ? 'Ganó tu clan' : 'Ganó ' + esc(d.last[d.last.winner].name)}${d.last.mvp ? ` · MVP: ${esc(d.last.mvp.name)}` : ''}</small></div>` : '';
+  if(!d.war){
+    const cl = d.clan;
+    openSheet(`<div class="clanhd">${trofeoSVG(54)}<div><div class="t">Guerra de clanes</div><div class="s">${cl ? `${esc(cl.name)} · ${fmtN(cl.trophies)} copa${cl.trophies === 1 ? '' : 's'}` : 'Todavía no estás en un clan'}</div></div></div>
+      <p class="note">${!cl ? 'Uníte a un clan o armá el tuyo para entrar a la guerra semanal.' : cl.members < 3 ? `Tu clan necesita 3 miembros para entrar a la guerra (tiene ${cl.members}). Invitá a tus amigos con el código del clan.` : `Tu clan no tiene guerra esta semana. La próxima arranca el lunes ${new Date(d.next + 'T12:00').toLocaleDateString('es-AR', {day:'numeric', month:'long'})}.`}</p>
+      ${last}${rules}
+      ${cl ? '' : '<button class="close" id="wclan">Ver clanes</button>'}
+      <button class="close" data-close style="margin-top:10px">Cerrar</button>`);
+    if($('#wclan')) $('#wclan').onclick = () => showClan('miembros');
+    return;
+  }
+  const w = d.war, A = w.score.a, B = w.score.b, me = w.me;
+  const top = (s, side) => s.members.slice(0, 3).map((m, i) => `<li class="${m.id === S.me.id ? 'me' : ''}"><span class="md">${m.pts > 0 ? medalSVG(['oro','plata','bronce'][i], 24) : ''}</span>${faceOf(m)}<span>${esc(m.name)}${MVPS.has(m.id) ? ' ' + mvpSVG(18) : ''}<small>${fmtKm(m.km*1000)} km</small></span><b>${fmtN(m.pts)}</b></li>`).join('') || '<li><span>Todavía nadie sumó.</span></li>';
+  const mine = (me === 'a' ? A : B).members.find(m => m.id === S.me.id);
+  openSheet(`<div class="warhd">
+      <div>${bannerSVG(safeColor(w.a.color), w.a.emblem, 62)}<b>${esc(w.a.name)}</b><em style="color:${A.total >= B.total ? 'var(--sign)' : 'var(--chalk)'}">${fmtN(A.total)}</em></div>
+      <span class="vsb">VS</span>
+      <div>${bannerSVG(safeColor(w.b.color), w.b.emblem, 62)}<b>${esc(w.b.name)}</b><em style="color:${B.total > A.total ? 'var(--sign)' : 'var(--chalk)'}">${fmtN(B.total)}</em></div></div>
+    <p class="note" style="text-align:center;margin:4px 0 10px">${ico('reloj', 13)} Termina en ${fmtLeftD(w.ends_at)}${mine ? ` · Vos sumaste <b style="color:var(--sign)">${fmtN(mine.pts)}</b> puntos` : ''}</p>
+    <table class="wartab"><tbody>
+      ${warRow(`${ico('kmsem', 15)} Km`, `${fmtN(A.km_pts)}<small>${A.km} km</small>`, `${fmtN(B.km_pts)}<small>${B.km} km</small>`)}
+      ${warRow('Cuadras nuevas', fmtN(A.new*3), fmtN(B.new*3))}
+      ${warRow('Robadas al rival', fmtN(A.stolen*8), fmtN(B.stolen*8))}
+      ${warRow(`${ico('duelo', 15)} Duelos`, fmtN(A.duels*20), fmtN(B.duels*20))}
+      ${warRow(`${ico('zona', 15)} Zonas`, `${fmtN(A.zone_pts)}<small>${A.zones}</small>`, `${fmtN(B.zone_pts)}<small>${B.zones}</small>`)}
+      <tr class="tot"><td>${fmtN(A.total)}</td><th>Total</th><td>${fmtN(B.total)}</td></tr></tbody></table>
+    <div class="wtops"><div><h3 class="sub">Top 3 · ${esc(w.a.name)}</h3><ol class="rank">${top(A)}</ol></div><div><h3 class="sub">Top 3 · ${esc(w.b.name)}</h3><ol class="rank">${top(B)}</ol></div></div>
+    <h3 class="sub">${ico('zona', 16)} Zonas en disputa (${w.score.zones.length})</h3>
+    <p class="note" style="margin-top:0">Se definen el domingo: el clan con más cuadras en cada barrio se queda con el bastión (+100).</p>
+    <ol class="rank zones">${w.score.zones.map(z => `<li data-z="${z.lat},${z.lon}">${bastionSVG(z.leader ? safeColor(w[z.leader].color) : null, 40)}<span>${esc(z.name || 'Zona')}<small>${z.leader ? 'La tiene ' + esc(w[z.leader].name) : 'Empatada'}</small></span><b>${z.a} · ${z.b}</b></li>`).join('') || '<li><span>Todavía ningún clan tiene cuadras. ¡Salí a conquistar!</span></li>'}</ol>
+    ${last}${rules}
+    <button class="close" data-close style="margin-top:12px">Volver al mapa</button>`);
+  $('#panel').querySelectorAll('[data-z]').forEach(li => li.onclick = () => { const [la, lo] = li.dataset.z.split(',').map(Number); closeSheet(); S.freeUntil = Date.now() + 30000; map.setView([la, lo], 16); });
+}
+function warOverlay(html, onOk, okText){
+  let ov = $('#warov'); if(!ov){ ov = document.createElement('div'); ov.id = 'warov'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="gframe">${html}<button class="close" id="wok">${okText || 'Seguir'}</button></div>`;
+  ov.className = 'open';
+  $('#wok').onclick = async () => { $('#wok').disabled = true; try{ if(onOk) await onOk(); }finally{ ov.className = ''; ov.innerHTML = ''; } };
+}
+function showWarRewards(rw){
+  const won = rw.some(r => r.won), draw = rw.every(r => r.draw), xp = rw.reduce((t, r) => t + r.xp, 0), co = rw.reduce((t, r) => t + r.coins, 0);
+  const r0 = rw[rw.length - 1], md = rw.filter(r => r.medal), mvp = rw.some(r => r.mvp);
+  warOverlay(`${ribbonSVG(draw ? 'EMPATE' : won ? 'VICTORIA DEL CLAN' : 'DERROTA', 300)}
+    <p class="wsub">${r0.mine ? esc(r0.mine.name) : 'Tu clan'} vs ${r0.rival ? esc(r0.rival.name) : 'el rival'}</p>
+    <div class="wprize">${won ? `<span>${trofeoSVG(72)}<small>Copa para el clan</small></span>` : ''}${xp ? `<span>${cofreGuerraSVG(72)}<small>Cofre de guerra</small></span>` : ''}
+      ${md.map(r => `<span>${medalSVG(r.medal, 72)}<small>Medalla de ${MEDAL_NAME[r.medal].toLowerCase()}</small></span>`).join('')}
+      ${mvp ? `<span>${mvpSVG(72)}<small>¡Sos el MVP!</small></span>` : ''}</div>
+    <p class="wsub">${xp ? `+${xp} XP${co ? ` y ${co} moneda${co > 1 ? 's' : ''}` : ''}` : 'Caminá 5 km en la semana para ganarte el cofre de guerra.'}${mvp ? '<br>Vas a llevar la corona de MVP toda la semana.' : ''}</p>`,
+    async () => { try{ const r = await store.warClaim(); if(r && r.state) applyState(r.state); if(xp) toast(`+${xp} XP${co ? ` · +${co} moneda${co > 1 ? 's' : ''}` : ''}`, 'win'); }catch(e){ toast(e.message, 'lose'); } },
+    xp ? 'Reclamar' : 'Seguir');
+}
+function showWarDeclared(w){
+  const me = w.me, ot = me === 'a' ? 'b' : 'a';
+  warOverlay(`${ribbonSVG('GUERRA DECLARADA', 300)}
+    <div class="warhd" style="margin:6px 0">${`<div>${bannerSVG(safeColor(w[me].color), w[me].emblem, 70)}<b>${esc(w[me].name)}</b></div><span class="vsb">VS</span><div>${bannerSVG(safeColor(w[ot].color), w[ot].emblem, 70)}<b>${esc(w[ot].name)}</b></div>`}</div>
+    <p class="wsub">Esta semana tu clan pelea contra <b>${esc(w[ot].name)}</b>. Cada km, cada cuadra y cada duelo suman. Termina el domingo a las 23:59.</p>`, null, '¡A caminar!');
+}
+async function checkWar(){
+  const d = await loadWar(); if(!d) return;
+  if($('#duelov.open')) return;
+  if(d.rewards && d.rewards.length) return showWarRewards(d.rewards);
+  let seen = null; try{ seen = localStorage.getItem('cq_war_seen'); }catch(e){}
+  if(d.war && String(d.war.id) !== seen){ try{ localStorage.setItem('cq_war_seen', String(d.war.id)); }catch(e){} showWarDeclared(d.war); }
+}
+async function loadMvps(){ try{ MVPS = new Set(await store.warMvps()); }catch(e){} }
+
 /* ---------- clanes ---------- */
 const EMBLEMS = {
   espada:'M5 .5L6.2 2V6.4H7.6V7.4H5.6V9.5H4.4V7.4H2.4V6.4H3.8V2Z',
@@ -1390,7 +1684,7 @@ async function showClan(tab){
   const c = d.clan, role = d.role, boss = role === 'lider', officer = role === 'lider' || role === 'capitan';
   S.me.clan = {id:c.id, name:c.name, color:c.color, emblem:c.emblem, role}; updateClanBtn();
   const tb = d.members.reduce((a, m) => a + (m.blocks|0), 0), km = d.members.reduce((a, m) => a + (Number(m.m)||0), 0);
-  const tabs = [['miembros','Miembros'],['chat','Chat']].concat(boss ? [['ajustes','Ajustes']] : []);
+  const tabs = [['miembros','Miembros'],['chat','Chat'],['guerra','Guerra']].concat(boss ? [['ajustes','Ajustes']] : []);
   let body = '';
   if(tab === 'chat'){
     body = `<div class="chatlog" id="chatlog"><p class="note">Cargando mensajes…</p></div>
@@ -1407,14 +1701,14 @@ async function showClan(tab){
     body = (officer && d.requests.length ? `<h3 class="sub">Quieren entrar (${d.requests.length})</h3><ol class="rank">${d.requests.map(p => `<li style="grid-template-columns:auto minmax(0,1fr) auto">${faceOf(p)}<span>${esc(p.name)}<small>Nivel ${p.level} · ${fmtKm(p.m)} km</small></span><span class="acts"><button data-acc="${p.id}">Aceptar</button><button data-rej="${p.id}" class="ghost">No</button></span></li>`).join('')}</ol>` : '')
       + `<ol class="rank">${d.members.map(m => {
           const can = !m.me && (boss || (role === 'capitan' && m.role === 'miembro'));
-          return `<li class="${m.me ? 'me' : ''}" style="grid-template-columns:auto minmax(0,1fr) auto">${faceOf(m)}<span>${esc(m.name)}${m.me ? ' (vos)' : ''}<small>${ROLE[m.role]} · Nv ${m.level} · ${fmtKm(m.m)} km · ${fmtN(m.blocks)} cuadras</small></span>${can ? `<button class="ghost dots" data-mem="${m.id}" aria-label="Opciones">⋯</button>` : '<span></span>'}</li>`; }).join('')}</ol>
+          return `<li class="${m.me ? 'me' : ''}" style="grid-template-columns:auto minmax(0,1fr) auto">${faceOf(m)}<span>${esc(m.name)}${m.me ? ' (vos)' : ''}${MVPS.has(m.id) ? ' ' + mvpSVG(18) : ''}<small>${ROLE[m.role]} · Nv ${m.level} · ${fmtKm(m.m)} km · ${fmtN(m.blocks)} cuadras</small></span>${can ? `<button class="ghost dots" data-mem="${m.id}" aria-label="Opciones">⋯</button>` : '<span></span>'}</li>`; }).join('')}</ol>
       <div class="invite"><div><b>Código de invitación</b><small>Pasáselo a tus amigos: lo ponen en Clan → Unirme con código</small></div><code>${esc(c.code)}</code><button id="cshare">Compartir</button></div>
       <button id="cleave" style="width:100%;margin-top:12px;background:none;color:#ff6b6b">Salir del clan</button>`;
   }
-  openSheet(`<div class="clanhd">${clanBadge(c, 54)}<div><div class="t">${esc(c.name)}</div><div class="s">${d.members.length}/20 miembros · ${fmtN(tb)} cuadras · ${fmtKm(km)} km</div></div></div>
+  openSheet(`<div class="clanhd">${clanBadge(c, 54)}<div><div class="t">${esc(c.name)}</div><div class="s">${d.members.length}/20 miembros · ${fmtN(tb)} cuadras · ${fmtKm(km)} km${c.trophies ? ` · 🏆 ${fmtN(c.trophies)}` : ''}</div></div></div>
     <div class="tabs">${tabs.map(([k, n]) => `<button data-ctab="${k}" class="${tab === k ? 'sel' : ''}">${n}</button>`).join('')}</div>${body}
     <button class="close" data-close style="margin-top:12px">Cerrar</button>`);
-  $('#panel').querySelectorAll('[data-ctab]').forEach(b => b.onclick = () => showClan(b.dataset.ctab));
+  $('#panel').querySelectorAll('[data-ctab]').forEach(b => b.onclick = () => b.dataset.ctab === 'guerra' ? showWar() : showClan(b.dataset.ctab));
   const act = (p, again) => p.then(() => showClan(again || tab)).catch(e => toast(e.message, 'lose'));
   $('#panel').querySelectorAll('[data-acc]').forEach(b => b.onclick = () => act(store.clanAnswer(b.dataset.acc, true)));
   $('#panel').querySelectorAll('[data-rej]').forEach(b => b.onclick = () => act(store.clanAnswer(b.dataset.rej, false)));
@@ -1554,7 +1848,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04f`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04g`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -1725,7 +2019,7 @@ map.on('drag zoomend', () => { if(S.freeUntil > Date.now()) S.freeUntil = Date.n
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
     m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0, photo:r.photo || null, instagram:r.instagram || '', igPublic:r.ig_public !== false, clan:r.clan || null};
-  S.readyRes(); updateClanBtn(); setTimeout(checkDuels, 2500); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
+  S.readyRes(); updateClanBtn(); setTimeout(checkDuels, 2500); setTimeout(checkWar, 5000); loadMvps(); if(!warTimer) warTimer = setInterval(loadWar, 5*60e3); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
   hud();
   store.subscribe(o => setOwner(o, true));
   loadProducts();
