@@ -47,61 +47,95 @@ const itemAt = (av, L) => (av && CLASSES[av.cls] && L >= 2 && L <= 10) ? CLASSES
 const SKINS = ['#f2c9a0','#d9a273','#a86b45','#6b4329'];
 const HAIRS = ['Corto','Largo','Rulos','Pelado','Rodete'];
 function avatarSVG(av, color, L){
+  // Avatar por capas (Bloque 3, rediseño). Lienzo -50 -20 100 144; piso en y≈118.
   av = av || {}; L = L || 1;
   const cls = CLASSES[av.cls] ? av.cls : null, has = n => !!cls && L >= n;
   const G = cls === 'guerrero', M = cls === 'mago', C = cls === 'curador';
   const c = safeColor(color), sk = SKINS[av.skin|0] || SKINS[0], hc = '#2a1d14', h = av.hair|0;
-  const robe = M && has(4), tunic = has(4) ? (C ? '#e8efe4' : c) : '#8a919c';
-  const pants = C && has(4) ? '#e8efe4' : '#3a3f4a', armor = G && has(8);
-  let s = `<svg viewBox="-50 -20 100 144" aria-hidden="true">`;
-  if(has(10)) s += `<circle cx="0" cy="64" r="48" fill="${CLASSES[cls].aura}" opacity=".2"/>`;
-  s += `<ellipse cx="0" cy="120" rx="24" ry="4" fill="#000" opacity=".28"/>`;
-  if(G && has(9)) s += `<path d="M-17 46L17 46L28 112Q0 104 -28 112Z" fill="${c}"/><path d="M-17 46L17 46L28 112Q0 104 -28 112Z" fill="#000" opacity=".25"/>`;
-  if(M && has(9)) s += `<path d="M-17 46L17 46L30 112Q0 104 -30 112Z" fill="#1b2350"/><g fill="#ffd34d"><circle cx="-21" cy="92" r="1.6"/><circle cx="23" cy="98" r="1.6"/><circle cx="-13" cy="106" r="1.6"/><circle cx="18" cy="80" r="1.6"/><circle cx="-24" cy="74" r="1.6"/></g>`;
-  if(C && has(9)) s += `<path d="M-17 46L17 46L30 110Q0 102 -30 110Z" fill="#3f8f5a"/><g fill="#5fbf7a"><path d="M-27 104q6-10 12 0q-6 6-12 0z"/><path d="M15 104q6-10 12 0q-6 6-12 0z"/><path d="M-6 100q6-10 12 0q-6 6-12 0z"/></g>`;
-  if(robe){
-    s += `<path d="M-16 46H16L22 114H-22Z" fill="${c}"/>` + (has(10) ? `<path d="M0 46V114" stroke="#ffc400" stroke-width="2"/>` : '');
-    s += `<ellipse cx="-8" cy="115" rx="7" ry="3.5" fill="#3b2a4a"/><ellipse cx="8" cy="115" rx="7" ry="3.5" fill="#3b2a4a"/>`;
-  }else{
-    s += `<rect x="-12" y="78" width="10" height="34" rx="3" fill="${pants}"/><rect x="2" y="78" width="10" height="34" rx="3" fill="${pants}"/>`;
-    if(G && has(3)) s += `<rect x="-13" y="97" width="12" height="17" rx="3" fill="${armor ? '#9aa3ad' : '#6b4226'}"/><rect x="1" y="97" width="12" height="17" rx="3" fill="${armor ? '#9aa3ad' : '#6b4226'}"/>`;
-    else s += `<ellipse cx="-7" cy="114" rx="8" ry="4" fill="${has(3) ? (C ? '#8b6b44' : '#3b2a4a') : '#5b6270'}"/><ellipse cx="7" cy="114" rx="8" ry="4" fill="${has(3) ? (C ? '#8b6b44' : '#3b2a4a') : '#5b6270'}"/>`;
-    if(C && has(3)) s += `<path d="M-13 111h12M1 111h12" stroke="#5a3a22" stroke-width="1.5"/>`;
-  }
-  const arm = armor ? '#9aa3ad' : (robe ? c : tunic);
-  s += `<rect x="-24" y="48" width="10" height="30" rx="4" fill="${arm}"/><rect x="14" y="48" width="10" height="30" rx="4" fill="${arm}"/>`;
-  s += `<rect x="-15" y="46" width="30" height="${has(4) ? 38 : 36}" rx="7" fill="${robe ? c : tunic}"/>`;
-  if(G && has(4)) s += `<rect x="-15" y="72" width="30" height="5" fill="#6b4226"/>`;
-  if(armor) s += `<rect x="-14" y="47" width="28" height="25" rx="6" fill="#b8c0c8"/><path d="M-14 58H14M0 47V72" stroke="#8a929c" stroke-width="1.5"/>`;
-  if(M && has(2)) s += `<rect x="-16" y="72" width="32" height="5" fill="#ffc400"/>`;
-  if(C && has(4)) s += `<path d="M-15 50H15M-15 82H15" stroke="${c}" stroke-width="3"/>`;
-  if(C && has(2)) s += `<path d="M-8 46L0 60L8 46" fill="none" stroke="#c9a14a" stroke-width="1.5"/><circle cx="0" cy="62" r="4" fill="#3f8f5a" stroke="#c9a14a" stroke-width="1.5"/>`;
-  s += `<circle cx="-19" cy="80" r="4.5" fill="${sk}"/><circle cx="19" cy="80" r="4.5" fill="${sk}"/>`;
-  if(G && has(6)) s += `<path d="M21 82L36 30" stroke="#dfe6ee" stroke-width="4" stroke-linecap="round"/><path d="M14 79l12 5" stroke="#ffc400" stroke-width="4" stroke-linecap="round"/>`;
-  if(G && has(10)) s += `<path d="M-38 54H-10V70Q-10 86 -24 92Q-38 86 -38 70Z" fill="#e0a21a" stroke="#8a5a00" stroke-width="2"/><path d="M-24 58V86M-34 70H-14" stroke="${c}" stroke-width="3"/>`;
-  else if(G && has(5)) s += `<circle cx="-24" cy="70" r="14" fill="#8b5a2b" stroke="#c9a14a" stroke-width="3"/><circle cx="-24" cy="70" r="4" fill="#c9a14a"/>`;
-  if(M && has(8)) s += `<path d="M22 112L22 40" stroke="#6b4226" stroke-width="4" stroke-linecap="round"/><path d="M22 26L30 38L22 46L14 38Z" fill="#7fe3ff" stroke="#2fb8d6" stroke-width="1.5"/>`;
-  else if(M && has(5)) s += `<path d="M21 82L30 52" stroke="#6b4226" stroke-width="3" stroke-linecap="round"/><path d="M30 44l2 5 5 1-4 3 1 5-4-3-4 3 1-5-4-3 5-1z" fill="#ffd34d"/>`;
-  if(M && has(6)) s += `<rect x="-31" y="70" width="15" height="19" rx="2" fill="#7a2f2f"/><rect x="-29" y="72" width="11" height="15" fill="#e9dfcf"/><path d="M-27 77h7M-27 81h7" stroke="#7a2f2f" stroke-width="1"/>`;
-  if(C && has(5)) s += `<rect x="13" y="70" width="15" height="15" rx="3" fill="#8b5a2b"/><path d="M16 77q4-6 9 0q-4 4-9 0z" fill="#5fbf7a"/>`;
-  if(C && has(6)) s += `<path d="M-27 85v-9h7v9a6 6 0 0 1-7 0z" fill="#ff6fa8"/><rect x="-26" y="71" width="5" height="5" fill="#cfd6de"/>`;
-  if(C && has(8)) s += `<path d="M24 112L24 34" stroke="#8b5a2b" stroke-width="4" stroke-linecap="round"/><g fill="#5fbf7a"><path d="M24 34q-10-6-10-14q8 2 10 14z"/><path d="M24 34q10-6 10-14q-8 2-10 14z"/><path d="M24 30q0-10 0-16q4 8 0 16z"/></g>`;
-  s += `<rect x="-4" y="40" width="8" height="8" fill="${sk}"/><circle cx="0" cy="30" r="15" fill="${sk}"/>`;
+  const DK = o => `fill="#000" opacity="${o}"`;
   const helmet = G && has(7), hat = M && has(7), hood = C && has(7);
-  const cap = `<path d="M-15 28Q-15 13 0 13Q15 13 15 28Q9 20 0 20Q-9 20 -15 28Z" fill="${hc}"/>`;
-  if(h === 1 && !helmet) s += `<rect x="-17" y="22" width="7" height="25" rx="3" fill="${hc}"/><rect x="10" y="22" width="7" height="25" rx="3" fill="${hc}"/>`;
-  if(!helmet && !hat && !hood){
-    if(h === 0 || h === 1) s += cap;
-    if(h === 2) s += [[-14,20],[-7,14],[1,12],[9,15],[15,22],[-15,28],[16,29]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${hc}"/>`).join('');
-    if(h === 4) s += cap + `<circle cx="0" cy="9" r="7" fill="${hc}"/>`;
+  const robe = M && has(4), tunicW = C && has(4), tunicG = G && has(4), armor = G && has(8);
+  const SHIRT = 'M-15 47H15Q20 47 21.5 51.5L24.5 62H18V84H-18V62H-24.5L-21.5 51.5Q-20 47 -15 47Z';
+  let s = `<svg viewBox="-50 -20 100 144" aria-hidden="true">`;
+  // 1. auras de nivel 10
+  if(has(10) && G) s += `<circle cx="0" cy="62" r="46" fill="#ffc400" opacity=".16"/><circle cx="0" cy="62" r="36" fill="#ffe27a" opacity=".22"/>`;
+  if(has(10) && M) s += `<circle cx="0" cy="50" r="48" fill="#7a45c9" opacity=".22"/><circle cx="0" cy="50" r="37" fill="#8f5ae0" opacity=".25"/>`;
+  if(has(10) && C) s += `<circle cx="0" cy="27" r="25" fill="#5fbf7a" opacity=".28"/><circle cx="0" cy="27" r="25" fill="none" stroke="#9be6a8" stroke-width="2" opacity=".5"/>`;
+  s += `<ellipse cx="0" cy="119" rx="26" ry="4.2" fill="#000" opacity=".3"/>`;
+  // 2. capas (detrás)
+  if(G && has(9)) s += `<path d="M-16 47H16L29 113Q0 107 -29 113Z" fill="${c}"/><path d="M-16 47H16L29 113Q0 107 -29 113Z" ${DK(.3)}/>`;
+  if(M && has(9)) s += `<path d="M-17 46H17L31 112H-31Z" fill="#2a2466"/><g fill="#8f7ae6"><circle cx="-24" cy="96" r="1"/><circle cx="25" cy="88" r="1"/><circle cx="-21" cy="76" r=".8"/><circle cx="22" cy="104" r=".9"/><circle cx="-27" cy="106" r=".8"/><path d="M-22 86l.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8z"/><path d="M26 74l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z"/></g>`;
+  if(C && has(9)) s += `<path d="M-17 46H17L29 106H-29Z" fill="#3f7a3a"/><g fill="#5a9a48">${[-26,-18,-10,-2,6,14,22].map(x => `<path d="M${x} 104q3 6 6 0q-3-2.5-6 0z"/>`).join('')}</g>`;
+  // 3. pelo de atrás
+  const noHair = helmet || hood;
+  if(!noHair && h === 1) s += `<path d="M-17 26Q-18 9 0 9Q18 9 17 26V50Q12 52 9 46H-9Q-12 52 -17 50Z" fill="${hc}"/>`;
+  if(!noHair && !hat && h === 2) s += [[-15,31],[-17,23],[-14,15],[-8,9.5],[0,7.5],[8,9.5],[14,15],[17,23],[15,31]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="5.6" fill="${hc}"/>`).join('');
+  if(hood) s += `<path d="M-19.5 34Q-21.5 7 0 7Q21.5 7 19.5 34Q17.5 45 8 48L0 51L-8 48Q-17.5 45 -19.5 34Z" fill="#efe6c8"/><path d="M-14 36Q-15 18 0 17Q15 18 14 36Z" fill="#5a4436"/>`;
+  // 4. bastones largos (detrás de la mano)
+  const staffX = 24.5;
+  if(M && has(8)) s += `<path d="M${staffX} 118V46" stroke="#a9d6ff" stroke-width="3" stroke-linecap="round"/><path d="M${staffX-0.7} 116V48" stroke="#e3f2ff" stroke-width=".8"/>`;
+  if(C && has(8)) s += `<path d="M${staffX} 118Q22 100 25 86Q28 72 24 60Q21.5 50 27 41" fill="none" stroke="#7a5232" stroke-width="3.2" stroke-linecap="round"/><path d="M27 42q1-7 6-9q0 6-6 9zM26 46q-6-1-8-6q6 0 8 6zM28.5 50q5-3 9-1q-3 4-9 1z" fill="#5fae5a"/><path d="M27 42q1-7 6-9" fill="none" stroke="#4d8f48" stroke-width=".5"/>`;
+  // 5. piernas y calzado
+  const pants = robe ? c : tunicW ? c : '#45474d';
+  s += `<rect x="-11" y="82" width="9.6" height="32" rx="2" fill="${pants}"/><rect x="1.4" y="82" width="9.6" height="32" rx="2" fill="${pants}"/><rect x="-11" y="80" width="22" height="9" fill="${pants}"/>`;
+  if(robe || tunicW) s += `<rect x="-11" y="80" width="22" height="34" ${DK(.25)}/>`;
+  if(C && has(3)){
+    s += `<rect x="-13" y="111" width="11.5" height="5.5" rx="2.6" fill="${sk}"/><rect x="1.5" y="111" width="11.5" height="5.5" rx="2.6" fill="${sk}"/><path d="M-12.5 117H-2M2 117H12.5" stroke="#6e6e72" stroke-width="1.6" stroke-linecap="round"/><path d="M-10 111.5L-5 115.5M-4 111.5L-8 116M4 111.5L9 115.5M10 111.5L6 116" stroke="#7d7d82" stroke-width="1.3" stroke-linecap="round"/>`;
+  }else if((G || M) && has(3)){
+    const b = G ? '#7a4a2b' : '#9a7418', b2 = G ? '#8f5a35' : '#b08a22';
+    s += `<path d="M-11.8 100H-1V117.5H-14Q-15 117.5 -14.6 115.6L-12.4 113Z" fill="${b}"/><path d="M1 100H11.8V113L14.6 115.6Q15 117.5 14 117.5H1Z" fill="${b}"/><rect x="-12.2" y="99" width="11.6" height="3" rx="1" fill="${b2}"/><rect x=".6" y="99" width="11.6" height="3" rx="1" fill="${b2}"/><path d="M-6 100V117.5M6 100V117.5" ${DK(0)}/>`;
+  }else{
+    s += `<rect x="-13" y="111.6" width="11.6" height="5.6" rx="2.6" fill="#2c2d31"/><rect x="1.4" y="111.6" width="11.6" height="5.6" rx="2.6" fill="#2c2d31"/>`;
   }
-  if(G && has(2) && !helmet) s += `<rect x="-15" y="19" width="30" height="5" rx="2" fill="${c}"/>`;
-  if(helmet) s += `<path d="M-16 30Q-16 12 0 12Q16 12 16 30L12 30L12 24L-12 24L-12 30Z" fill="#9aa3ad"/><path d="M0 12V4" stroke="${c}" stroke-width="4" stroke-linecap="round"/>`;
-  if(G && has(10)) s += `<path d="M-12 13L-8 1L-3 9L0 -1L3 9L8 1L12 13Z" fill="#ffc400" stroke="#b37f00" stroke-width="1.2"/>`;
-  if(hat) s += `<path d="M-22 22H22L4 -14Q0 -18 -2 -12Z" fill="#4a2f80"/><ellipse cx="0" cy="22" rx="22" ry="4" fill="#3a2366"/>` + (has(10) ? `<path d="M2 2l1.5 3 3 .5-2 2 .5 3-3-1.5-3 1.5.5-3-2-2 3-.5z" fill="#ffd34d"/>` : '');
-  if(hood) s += `<path d="M-18 36Q-20 10 0 10Q20 10 18 36L14 36Q14 18 0 18Q-14 18 -14 36Z" fill="${c}"/>`;
-  if(C && has(10)) s += `<ellipse cx="0" cy="3" rx="13" ry="4" fill="none" stroke="#ffd34d" stroke-width="3"/>`;
-  s += `<circle cx="-5" cy="31" r="1.9" fill="#111"/><circle cx="5" cy="31" r="1.9" fill="#111"/><path d="M-5 36Q0 40 5 36" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round"/>`;
+  // 6. torso
+  if(robe){
+    s += `<path d="M-15 47H15Q20 47 21.5 51.5L24.5 62H18L22 105H-22L-18 62H-24.5L-21.5 51.5Q-20 47 -15 47Z" fill="${c}"/><path d="M6 47H15Q20 47 21.5 51.5L24.5 62H18L22 105H9Z" ${DK(.12)}/><rect x="-1.8" y="48" width="3.6" height="57" fill="#f2b632"/><rect x="-22" y="101" width="44" height="4" fill="#f2b632"/><rect x="9" y="101" width="13" height="4" ${DK(.15)}/>`;
+  }else{
+    const shirt = tunicG ? c : tunicW ? '#f3f1ea' : '#8e9095';
+    s += `<path d="${SHIRT}" fill="${shirt}"/><path d="M7 47H15Q20 47 21.5 51.5L24.5 62H18V84H5Q12 66 7 47Z" ${DK(.1)}/>`;
+    if(!cls || L < 4) s += `<rect x="-6" y="58" width="12" height="8" fill="${c}"/>`;
+    if(tunicG) s += `<path d="M-15 78H15L16 92H-16Z" fill="${c}"/><path d="M5 78H15L16 92H6Z" ${DK(.12)}/><rect x="-15.5" y="74" width="31" height="4.2" fill="#6b4226"/><rect x="-2.2" y="73.4" width="4.4" height="5.4" rx=".8" fill="none" stroke="#e0a21a" stroke-width="1.2"/>`;
+    if(tunicW) s += `<path d="M-12.5 77H12.5L14 101H-14Z" fill="${c}"/><path d="M4 77H12.5L14 101H5Z" ${DK(.14)}/><rect x="-3" y="77" width="6" height="14" fill="#f3f1ea"/><rect x="-15" y="73.6" width="30" height="3.4" fill="#6b4226"/>`;
+  }
+  if(armor) s += `<path d="M-14 48H14Q16.5 60 12.5 73H-12.5Q-16.5 60 -14 48Z" fill="#aab2bb"/><path d="M-14 48H-4Q-6 60 -4 73H-12.5Q-16.5 60 -14 48Z" fill="#c3cad1"/><path d="M0 49V72M-12 60H12" stroke="#8a929c" stroke-width="1.2"/><circle cx="-6" cy="56" r="1" fill="#e0a21a"/><circle cx="6" cy="56" r="1" fill="#e0a21a"/>`;
+  if(M && has(2)) s += `<rect x="-${robe ? 18.6 : 15.5}" y="72" width="${robe ? 37.2 : 31}" height="4.6" fill="#f6cf1c"/><rect x="6" y="72" width="${robe ? 12.6 : 9.5}" height="4.6" ${DK(.12)}/>`;
+  if(C && has(2)) s += `<path d="M-5.5 47.5Q0 60 5.5 47.5" fill="none" stroke="#3b2a2a" stroke-width=".9"/><path d="M0 56.5L1.8 60.5Q0 62.5 -1.8 60.5Z" fill="#8b5a2b"/>`;
+  if(C && has(5)) s += `<path d="M11 48L-13 75" stroke="#6f4a2c" stroke-width="2.4"/><rect x="-23" y="72" width="13.5" height="11.5" rx="3" fill="#8b6340"/><path d="M-23 75.5Q-16.3 79 -9.5 75.5V73.5Q-9.5 72 -11 72H-21.5Q-23 72 -23 73.5Z" fill="#74502f"/><rect x="-17.2" y="75" width="1.8" height="3" rx=".5" fill="#5a3a20"/>`;
+  if(C && has(6)) s += `<rect x="12.6" y="72.4" width="2.8" height="3.4" fill="#cfe3ec"/><rect x="12.2" y="70.8" width="3.6" height="2" rx=".5" fill="#8b5a2b"/><circle cx="14" cy="80" r="4.8" fill="#d9ebf2" stroke="#8aa3b0" stroke-width=".6"/><path d="M9.3 80.6A4.8 4.8 0 0 0 18.7 80.6Z" fill="#5a8fb8"/><circle cx="12.4" cy="78" r=".9" fill="#fff"/>`;
+  // 7. brazos
+  const sleeve = robe ? c : tunicW ? '#e4e2da' : null;
+  for(const x of [-24, 18]){
+    if(sleeve) s += `<rect x="${x}" y="57" width="6.4" height="25" rx="3" fill="${sleeve}"/>` + (x > 0 ? `<rect x="${x}" y="57" width="6.4" height="25" rx="3" ${DK(.12)}/>` : '');
+    else s += `<rect x="${x + .3}" y="60" width="5.8" height="23" rx="2.8" fill="${sk}"/>`;
+  }
+  if(armor) s += `<rect x="-26" y="46.5" width="12.5" height="10" rx="4.5" fill="#9aa3ad"/><rect x="13.5" y="46.5" width="12.5" height="10" rx="4.5" fill="#9aa3ad"/><circle cx="-22" cy="51" r=".9" fill="#d6dce2"/><circle cx="22" cy="51" r=".9" fill="#d6dce2"/>`;
+  if(M && has(9)) s += `<path d="M-17.5 46.5Q0 58 17.5 46.5L20 52Q0 64 -20 52Z" fill="#2a2466"/><g fill="#8f7ae6"><circle cx="-10" cy="53" r=".8"/><circle cx="9" cy="54" r=".8"/><circle cx="1" cy="57.5" r=".7"/></g>`;
+  if(C && has(9)) s += `<g>${[[-21,51,'#4f8f44'],[-15,48,'#6aa84f'],[-8,51,'#5a9a48'],[8,51,'#5a9a48'],[15,48,'#6aa84f'],[21,51,'#4f8f44'],[-19,56,'#6aa84f'],[19,56,'#6aa84f']].map(([x,y,f]) => `<path d="M${x-4} ${y}q4-7 8 0q-4 4-8 0z" fill="${f}"/>`).join('')}</g>`;
+  // 8. objetos en la mano
+  if(G && has(6)) s += `<path d="M23.6 80L34.2 43.6L36.6 41.2L37 44.6L26.6 81Z" fill="#e3e8ee"/><path d="M25.1 80.5L35.4 42.4L37 44.6L26.6 81Z" fill="#b9c1ca"/><path d="M20.4 78.6L30.6 82.4" stroke="#e0a21a" stroke-width="3.2" stroke-linecap="round"/><path d="M25.2 82L23.8 88" stroke="#6b4226" stroke-width="2.6"/><circle cx="23.5" cy="89.4" r="1.7" fill="#e0a21a"/>`;
+  if(M && has(5) && !has(8)) s += `<path d="M21.4 84L28.6 58" stroke="#6b4226" stroke-width="2.2" stroke-linecap="round"/><path d="M29.4 50.4l1.6 3.4 3.7.5-2.7 2.6.7 3.7-3.3-1.8-3.3 1.8.7-3.7-2.7-2.6 3.7-.5z" fill="#ffd34d" stroke="#d9a400" stroke-width=".5"/>`;
+  if(M && has(8)) s += `<path d="M${staffX} 30L${staffX+5.4} 39L${staffX} 49L${staffX-5.4} 39Z" fill="#4fd8ec" stroke="#2aa8c8" stroke-width=".8"/><path d="M${staffX} 34L${staffX+2.6} 39L${staffX} 44L${staffX-2.6} 39Z" fill="#a8f4ff"/>`;
+  s += `<circle cx="-20.8" cy="85" r="3.7" fill="${sk}"/><circle cx="21" cy="85" r="3.7" fill="${sk}"/>`;
+  if(M && has(6)) s += `<path d="M-37 74L-26 77.5L-15 74V88L-26 91.5L-37 88Z" fill="#23252e"/><path d="M-35.6 74.4L-26 77V89.6L-35.6 87Z" fill="#ece3cf"/><path d="M-26 77L-16.4 74.4V87L-26 89.6Z" fill="#f7f0e1"/><path d="M-33.5 79.5L-28 81M-33.5 82.5L-28 84M-23.8 81L-18.6 79.4M-23.8 84L-18.6 82.4" stroke="#8a7a60" stroke-width=".7"/><circle cx="-20.8" cy="87.5" r="3.4" fill="${sk}"/>`;
+  if(G && has(10)) s += `<path d="M-38.5 61H-15.5V73.5Q-15.5 86 -27 92.5Q-38.5 86 -38.5 73.5Z" fill="#f2b632" stroke="#8a5a00" stroke-width="1.3"/><path d="M-27 64V88M-35.5 72.5H-18.5" stroke="${c}" stroke-width="3.2"/><path d="M-36 63H-29V67H-36Z" fill="#fff" opacity=".25"/>`;
+  else if(G && has(5)) s += `<circle cx="-27" cy="74" r="12.5" fill="#e0a21a" stroke="#6b4510" stroke-width="1"/><circle cx="-27" cy="74" r="10" fill="#8b5a2b"/><path d="M-31.5 65V83M-27 64V84M-22.5 65V83" stroke="#6f4420" stroke-width=".9"/><circle cx="-27" cy="74" r="3.2" fill="#c8ccd2" stroke="#e0a21a" stroke-width="1.2"/>`;
+  // 9. cabeza
+  s += `<rect x="-4" y="38" width="8" height="11" fill="${sk}"/><rect x="-4" y="38" width="8" height="5" ${DK(.12)}/><path d="M-5 47Q0 52.5 5 47Z" fill="${sk}"/>`;
+  s += `<circle cx="-15" cy="29" r="3.3" fill="${sk}"/><circle cx="15" cy="29" r="3.3" fill="${sk}"/><circle cx="0" cy="27" r="15" fill="${sk}"/>`;
+  s += `<circle cx="-5.4" cy="28.4" r="1.9" fill="#2e211d"/><circle cx="5.4" cy="28.4" r="1.9" fill="#2e211d"/><ellipse cx="0" cy="32" rx="1.2" ry=".9" ${DK(.15)}/><path d="M-4.3 34.8Q0 38 4.3 34.8" fill="none" stroke="#4a2c22" stroke-width="1.5" stroke-linecap="round"/>`;
+  // 10. pelo de adelante y tocados
+  if(!noHair && !hat){
+    if(h === 0) s += `<path d="M-15.6 25Q-16.5 10 0 10Q16.5 10 15.6 25L13.4 25.4L12.2 19L9.8 23.2L7.6 18.2L4.8 22Q-5 20.2 -11.4 21.4L-12.6 25.4Z" fill="${hc}"/>`;
+    if(h === 1) s += `<path d="M-15.8 28Q-16.2 10 0 10Q16.2 10 15.8 28Q11.6 24.6 8.6 15.8Q2 23.4 -15.8 28Z" fill="${hc}"/>`;
+    if(h === 2) s += [[-10,15.5],[-4,13],[3,13],[9.5,15.5]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.3" fill="${hc}"/>`).join('');
+    if(h === 3) s += `<path d="M6 14.5Q11 16 12.2 21" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".35"/>`;
+    if(h === 4) s += `<circle cx="0" cy="8" r="6.4" fill="${hc}"/><path d="M-15.6 26Q-16 10 0 10Q16 10 15.6 26Q11 22.4 8 15.4Q2 21.4 -15.6 26Z" fill="${hc}"/>`;
+  }
+  if(G && has(2) && !helmet) s += `<rect x="-15.6" y="17.4" width="31.2" height="3.8" rx="1.6" fill="${c}"/><path d="M14.5 19.3L19 23.5M14.5 19.3L19.5 18.5" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`;
+  if(helmet) s += `<path d="M-16.6 27Q-16.6 10 0 10Q16.6 10 16.6 27V37Q13.4 39.4 11.2 36V25H-11.2V36Q-13.4 39.4 -16.6 37Z" fill="#9aa3ad"/><path d="M-16.6 27Q-16.6 10 0 10V25H-11.2V36Q-13.4 39.4 -16.6 37Z" fill="#fff" opacity=".12"/><rect x="-16.6" y="21.6" width="33.2" height="3.4" fill="#808891"/><rect x="-1.7" y="17" width="3.4" height="16" rx="1.5" fill="#808891"/><path d="M-2.6 11.6Q-3.4 1.6 2.4 .6Q4.4 6 2.6 11.6Z" fill="${c}"/>`;
+  if(G && has(10)) s += `<path d="M-10 12L-8 1.4L-3.6 7.4L0 -.6L3.6 7.4L8 1.4L10 12Z" fill="#ffc400" stroke="#b37f00" stroke-width=".9" stroke-linejoin="round"/><circle cx="0" cy="8" r="1.4" fill="${c}"/>`;
+  if(hat) s += `<path d="M-30 20.5Q0 11 30 20.5Q0 27 -30 20.5Z" fill="#3a2366"/><path d="M-15 18.6L-1 -18L15.6 17.6Q0 12.6 -15 18.6Z" fill="#55358f"/><path d="M-1 -18L4.6 15.6L15.6 17.6Z" fill="#43287a"/>` + (has(10) ? `<path d="M3 1.4l1.4 3 3.2.4-2.4 2.2.6 3.2-2.8-1.6-2.8 1.6.6-3.2-2.4-2.2 3.2-.4z" fill="#ffd34d"/>` : '');
+  if(hood) s += `<path d="M-15.4 32Q-17 11.5 0 11.5Q17 11.5 15.4 32Q15 15.5 0 15Q-15 15.5 -15.4 32Z" fill="#efe6c8"/><path d="M-19.5 34Q-17 45 -8 48L0 51L8 48Q17 45 19.5 34Q14 44 0 46Q-14 44 -19.5 34Z" fill="#e3d8b6"/>`;
   return s + `</svg>`;
 }
 
@@ -1127,7 +1161,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04b`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04c`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
