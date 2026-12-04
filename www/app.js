@@ -328,6 +328,9 @@ class LocalStore{
   async myRecord(by){ return {by, rows:[]}; }
   async setSocial(ig, pub){ return {instagram:ig || null, ig_public:pub}; }
   async clanInfo(){ return {clan:null, requests:[]}; }
+  async duelsList(){ return {active:[], done:[], sent_today:0, wins:0, losses:0}; }
+  async duelTargets(){ return []; }
+  async duelChallenge(){ throw new Error('Los duelos funcionan solo jugando online'); }
   async clansList(){ return []; }
   async clanCreate(){ throw new Error('Los clanes funcionan solo jugando online'); }
   async clanJoin(){ throw new Error('Los clanes funcionan solo jugando online'); }
@@ -426,6 +429,11 @@ class SupaStore{
   async myRecord(by){ return this.rpc('conquista_history', {p_token:this.t, p_by:by}); }
   async setSocial(ig, pub){ return this.rpc('conquista_set_social', {p_token:this.t, p_instagram:ig, p_ig_public:pub}); }
   async clanInfo(){ return this.rpc('conquista_clan_info', {p_token:this.t}); }
+  async duelsList(){ return this.rpc('conquista_duels_list', {p_token:this.t}); }
+  async duelTargets(){ return this.rpc('conquista_duel_targets', {p_token:this.t}); }
+  async duelChallenge(rival, ids){ return this.rpc('conquista_duel_challenge', {p_token:this.t, p_rival:rival, p_soldiers:ids}); }
+  async duelDefend(id, ids){ return this.rpc('conquista_duel_defend', {p_token:this.t, p_duel:id, p_soldiers:ids}); }
+  async duelSeen(id){ return this.rpc('conquista_duel_seen', {p_token:this.t, p_duel:id}); }
   async clansList(q){ return this.rpc('conquista_clans_list', {p_q:q || null}); }
   async clanCreate(name, color, emblem){ return this.rpc('conquista_clan_create', {p_token:this.t, p_name:name, p_color:color, p_emblem:emblem}); }
   async clanJoin(code){ return this.rpc('conquista_clan_join', {p_token:this.t, p_code:code}); }
@@ -494,7 +502,7 @@ const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff
 /* ---------- gráficas del mapa (Bloque 1, rediseño) ---------- */
 // El color del jugador entra como parámetro; luces y sombras van como capas semitransparentes encima.
 const GFX = {
-  flag: (c, emb, ec) => `<svg width="20" height="24" viewBox="0 0 20 24"><path d="M4 23V3.2" stroke="#0d0f14" stroke-width="2.6" stroke-linecap="round"/><path d="M4 22.6V3.4" stroke="#a5814f" stroke-width="1.1" stroke-linecap="round"/><path d="M4.35 22.6V3.4" stroke="#6e5232" stroke-width=".45"/><path d="M4 .7Q5.6 1.9 5.2 3.2Q4.6 3.9 4 3.9Q3.4 3.9 2.8 3.2Q2.4 1.9 4 .7Z" fill="#c9c6c0" stroke="#0d0f14" stroke-width=".7"/><path d="M4 1.2Q5.1 2.1 4.8 3.1Q4.4 3.5 4 3.5Z" fill="#9b8a6a"/><rect x="2.7" y="3.9" width="2.6" height="1.1" rx=".5" fill="${ec || '#f2b632'}" stroke="#0d0f14" stroke-width=".5"/><path d="M4.9 4.9L19.2 10.6L4.9 16.3Z" fill="${c}" stroke="#0d0f14" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.9 10.6L19.2 10.6L4.9 16.3Z" fill="#000" opacity=".2"/><path d="M5.9 6.5L14.6 10" stroke="#fff" stroke-width=".7" stroke-linecap="round" opacity=".35"/>${emb && EMBLEMS[emb] ? `<g transform="translate(6.6 8.2) scale(.48)"><path d="${EMBLEMS[emb]}" fill="${lightColor(c) ? '#15171c' : '#fff'}" stroke="#0d0f14" stroke-width=".8" paint-order="stroke"/></g>` : ''}</svg>`,
+  flag: (c, emb, ec) => `<svg width="20" height="24" viewBox="0 0 20 24"><path d="M4 23V3.2" stroke="#0d0f14" stroke-width="2.6" stroke-linecap="round"/><path d="M4 22.6V3.4" stroke="#a5814f" stroke-width="1.1" stroke-linecap="round"/><path d="M4.35 22.6V3.4" stroke="#6e5232" stroke-width=".45"/><path d="M4 .7Q5.6 1.9 5.2 3.2Q4.6 3.9 4 3.9Q3.4 3.9 2.8 3.2Q2.4 1.9 4 .7Z" fill="#c9c6c0" stroke="#0d0f14" stroke-width=".7"/><path d="M4 1.2Q5.1 2.1 4.8 3.1Q4.4 3.5 4 3.5Z" fill="#9b8a6a"/><rect x="2.7" y="3.9" width="2.6" height="1.1" rx=".5" fill="${ec || '#f2b632'}" stroke="#0d0f14" stroke-width=".5"/><path d="M4.9 4.9L19.2 10.6L4.9 16.3Z" fill="${c}" stroke="#0d0f14" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.9 10.6L19.2 10.6L4.9 16.3Z" fill="#000" opacity=".2"/><path d="M5.9 6.5L14.6 10" stroke="#fff" stroke-width=".7" stroke-linecap="round" opacity=".35"/>${emb && EMBLEMS[emb] ? `<g transform="translate(6.6 8.2) scale(.48)"><path d="${EMBLEMS[emb]}" fill-rule="evenodd" fill="${lightColor(c) ? '#15171c' : '#fff'}" stroke="#0d0f14" stroke-width=".8" paint-order="stroke"/></g>` : ''}</svg>`,
   chest: () => `<svg viewBox="0 0 30 27" width="30" height="27"><rect x="2.5" y="11.6" width="25" height="12.4" rx="1.3" fill="#f9b21d" stroke="#5c3b0c" stroke-width="1"/><rect x="4.7" y="13.9" width="20.6" height="8" rx=".6" fill="#93461c" stroke="#5c3b0c" stroke-width=".5"/><rect x="4.95" y="19.3" width="20.1" height="2.4" fill="#b35f27"/><rect x="4.95" y="14.15" width="20.1" height="1" fill="#7a3716"/><path d="M3.4 12.6H26.6" stroke="#ffd862" stroke-width=".6"/><path d="M2 12.3V9.6Q2 3.1 8.2 3H21.8Q28 3.1 28 9.6V12.3Z" fill="#b05e28" stroke="#5c3b0c" stroke-width="1"/><path d="M7.6 4.1H22.4Q24.6 4.4 25.4 6.4H4.6Q5.4 4.4 7.6 4.1Z" fill="#c98049"/><path d="M2 12.3V9.6Q2 3.1 7.6 3H9.4Q5.3 5.3 5 12.3Z" fill="#f9b21d" stroke="#5c3b0c" stroke-width=".8" stroke-linejoin="round"/><path d="M28 12.3V9.6Q28 3.1 22.4 3H20.6Q24.7 5.3 25 12.3Z" fill="#f9b21d" stroke="#5c3b0c" stroke-width=".8" stroke-linejoin="round"/><path d="M3.3 11.4Q3.4 5.5 7.4 3.9M26.7 11.4Q26.6 5.5 22.6 3.9" fill="none" stroke="#ffd862" stroke-width=".5"/><rect x="2" y="10.9" width="26" height="1.7" rx=".4" fill="#f9b21d" stroke="#5c3b0c" stroke-width=".8"/><g fill="#5c3b0c"><circle cx="3.6" cy="9.3" r=".45"/><circle cx="26.4" cy="9.3" r=".45"/><circle cx="3.7" cy="13.3" r=".45"/><circle cx="26.3" cy="13.3" r=".45"/><circle cx="3.7" cy="22.7" r=".45"/><circle cx="26.3" cy="22.7" r=".45"/></g><rect x="12.4" y="8.4" width="5.2" height="3.8" rx=".9" fill="#43444c" stroke="#15161a" stroke-width=".7"/><rect x="13.7" y="9.6" width="2.6" height="4.8" fill="#2d2e34" stroke="#15161a" stroke-width=".5"/><path d="M12.5 14.1H17.5V16.6Q17.5 19 15 19Q12.5 19 12.5 16.6Z" fill="#3a3b42" stroke="#15161a" stroke-width=".7"/><path d="M13.1 14.6H16.9" stroke="#6a6b74" stroke-width=".5"/><circle cx="15" cy="16" r=".65" fill="#0b0b0e"/><path d="M14.65 16.3L14.45 17.7H15.55L15.35 16.3Z" fill="#0b0b0e"/></svg>`,
   chestOpen: () => `<svg viewBox="0 0 30 27" width="30" height="27"><path d="M4.6 2.4H25.4Q27.1 2.5 27.7 4.6L24.6 11.2H5.4L2.3 4.6Q2.9 2.5 4.6 2.4Z" fill="#5a5f66" stroke="#3e2c20" stroke-width=".9" stroke-linejoin="round"/><path d="M5.3 4.6H24.7L22.8 9.9H7.2Z" fill="#14161a"/><path d="M6.2 2.9H23.8Q25.4 3.1 25.9 4.1H4.1Q4.6 3.1 6.2 2.9Z" fill="#7d6253"/><path d="M2.5 12.6L5.4 10.8H24.6L27.5 12.6Z" fill="#857b76" stroke="#3e2c20" stroke-width=".8" stroke-linejoin="round"/><path d="M5.6 12.1L6.4 11.5H23.6L24.4 12.1Z" fill="#0f1013"/><rect x="2.5" y="12.6" width="25" height="11.4" rx="1.2" fill="#5a5f66" stroke="#3e2c20" stroke-width="1"/><rect x="4.6" y="14.4" width="20.8" height="7.8" rx=".7" fill="#7d6253" stroke="#3e2c20" stroke-width=".6"/><g fill="#3e2c20"><circle cx="3.7" cy="13.9" r=".42"/><circle cx="26.3" cy="13.9" r=".42"/><circle cx="3.7" cy="22.8" r=".42"/><circle cx="26.3" cy="22.8" r=".42"/></g><path d="M13.1 12.6H16.9V15.8Q16.9 17.3 15 17.3Q13.1 17.3 13.1 15.8Z" fill="#544a45" stroke="#3e2c20" stroke-width=".6"/><path d="M14.6 15.4L15.9 19.3" stroke="#3e2c20" stroke-width="1.6" stroke-linecap="round"/><path d="M14.6 15.4L15.9 19.3" stroke="#5e5550" stroke-width=".8" stroke-linecap="round"/></svg>`,
   chestSpecial: () => `<svg viewBox="0 0 30 27" width="38" height="34"><g fill="#f3c46a"><path d="M3.4 2.2L4 4.1L5.9 4.7L4 5.3L3.4 7.2L2.8 5.3L.9 4.7L2.8 4.1Z"/><path d="M26.6 1.2L27.1 2.6L28.5 3.1L27.1 3.6L26.6 5L26.1 3.6L24.7 3.1L26.1 2.6Z"/><path d="M27.6 13.4L28 14.4L29 14.8L28 15.2L27.6 16.2L27.2 15.2L26.2 14.8L27.2 14.4Z"/></g><rect x="3.2" y="12.4" width="23.6" height="11.6" rx="1.3" fill="#fbb317" stroke="#6b4510" stroke-width="1"/><path d="M3.7 17.5Q14 21.5 26.3 15.2V22.8Q26.3 23.5 25.6 23.5H4.4Q3.7 23.5 3.7 22.8Z" fill="#f2911b"/><path d="M3.2 12.6V10.2Q3.2 4.1 9 4H21Q26.8 4.1 26.8 10.2V12.6Z" fill="#ffd23a" stroke="#6b4510" stroke-width="1"/><path d="M7.4 5.6H14.2" stroke="#fff3b8" stroke-width=".9" stroke-linecap="round"/><path d="M3.2 12.6V10.2Q3.2 4.1 8.2 4H9.8Q6.2 6 5.9 12.6Z" fill="#f7a31d" stroke="#6b4510" stroke-width=".7" stroke-linejoin="round"/><path d="M26.8 12.6V10.2Q26.8 4.1 21.8 4H20.2Q23.8 6 24.1 12.6Z" fill="#f7a31d" stroke="#6b4510" stroke-width=".7" stroke-linejoin="round"/><rect x="3.2" y="11.6" width="23.6" height="1.7" rx=".4" fill="#ffc62a" stroke="#6b4510" stroke-width=".7"/><rect x="14.1" y="4" width="1.8" height="8" fill="#ffbf1f" stroke="#6b4510" stroke-width=".6"/><g fill="#ffc62a" stroke="#6b4510" stroke-width=".6"><path d="M3.2 20.6Q6 20.6 6.2 23.5H4.5Q3.2 23.5 3.2 22.2Z"/><path d="M26.8 20.6Q24 20.6 23.8 23.5H25.5Q26.8 23.5 26.8 22.2Z"/><path d="M3.2 13.3H6.1Q6.1 16 3.2 16.2Z"/><path d="M26.8 13.3H23.9Q23.9 16 26.8 16.2Z"/></g><g fill="#6b4510"><circle cx="4.1" cy="14.2" r=".38"/><circle cx="25.9" cy="14.2" r=".38"/><circle cx="4.1" cy="22.6" r=".38"/><circle cx="25.9" cy="22.6" r=".38"/></g><path d="M15 9.6L17.5 11.1V14.3L15 15.8L12.5 14.3V11.1Z" fill="#e7a52b" stroke="#6b4510" stroke-width=".7" stroke-linejoin="round"/><path d="M15 10.6L16.6 11.6V13.8L15 14.8L13.4 13.8V11.6Z" fill="#c8173f"/><path d="M15 10.6L16.6 11.6V12.6L15 12Z" fill="#ff6f8e"/><path d="M15 12V14.8L13.4 13.8V12.6Z" fill="#8e0f2c" opacity=".7"/></svg>`,
@@ -1141,6 +1149,203 @@ function showProfile(){
   };
 }
 
+/* ---------- soldados, cuartel e íconos (Fase 2) ---------- */
+// Soldado 60×80: Recluta (Nv 1-3), Veterano (4-6), Élite (7+). El color del jugador va en túnica y escudo.
+function soldierSVG(kind, level, color){
+  const c = safeColor(color), t = level <= 3 ? 0 : level <= 6 ? 1 : 2, sk = '#f2c9a0', DK = '#1b1410';
+  const def = kind === 'def';
+  let s = `<svg viewBox="0 0 60 80" aria-hidden="true"><ellipse cx="30" cy="76.5" rx="17" ry="2.6" fill="#000" opacity=".3"/>`;
+  if(def) s += `<path d="M13 76V12" stroke="#6b4226" stroke-width="1.8" stroke-linecap="round"/><path d="M13 3.5L15.2 11.5H10.8Z" fill="#cfd5dc" stroke="#7d858f" stroke-width=".5"/>` + (t === 2 ? `<path d="M13 13.5Q16 15 14.5 19.5" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round"/>` : '');
+  // piernas y botas
+  const leg = t === 0 ? sk : t === 1 ? '#2c2f36' : '#a7afb8';
+  s += `<rect x="23.6" y="55" width="5" height="14" fill="${leg}"/><rect x="31.4" y="55" width="5" height="14" fill="${leg}"/>`;
+  s += t === 2 ? `<rect x="23" y="63" width="6.2" height="7" rx="1.5" fill="#8f98a2"/><rect x="30.8" y="63" width="6.2" height="7" rx="1.5" fill="#8f98a2"/><path d="M22 70H29.6V75H21Q20.6 75 21 73Z M30.4 70H38V73Q38.4 75 38 75H30.4Z" fill="#7a828c"/>`
+                 : `<path d="M22.6 66H29V75H21Q20.4 75 20.9 73.2L22.6 71Z M31 66H37.4V71L39.1 73.2Q39.6 75 39 75H31Z" fill="#6e4123"/>`;
+  // torso
+  s += `<path d="M21.5 33H38.5L40 56.5H20Z" fill="${c}"/><path d="M33 33H38.5L40 56.5H34Z" fill="#000" opacity=".14"/><rect x="20.6" y="47" width="18.8" height="2.6" fill="#5e3a1f"/>`;
+  if(t === 2) s += `<path d="M22 33H38Q39.5 41 37.5 47H22.5Q20.5 41 22 33Z" fill="#b3bbc4"/><path d="M22 33H28Q27 41 28 47H22.5Q20.5 41 22 33Z" fill="#cdd3d9"/><path d="M30 34V46M25 39H35" stroke="#8f98a2" stroke-width=".8"/><path d="M20.4 50H39.6L40 56H20Z" fill="#8f98a2"/><rect x="22" y="50.5" width="16" height="5" fill="${c}" opacity=".9"/>`;
+  // brazos
+  const arm = t === 0 ? sk : t === 1 ? '#8e959e' : '#a7afb8';
+  s += `<rect x="16.6" y="34" width="5" height="16" rx="2.4" fill="${arm}"/><rect x="38.4" y="34" width="5" height="16" rx="2.4" fill="${arm}"/>`;
+  if(t === 1) s += `<g fill="#6c737c">${[37,41,45].map(y => `<circle cx="18.2" cy="${y}" r=".5"/><circle cx="20.2" cy="${y+1.5}" r=".5"/><circle cx="40" cy="${y}" r=".5"/><circle cx="42" cy="${y+1.5}" r=".5"/>`).join('')}</g>`;
+  if(t === 2) s += `<ellipse cx="19.5" cy="35" rx="5.4" ry="3.6" fill="#9aa3ad"/><ellipse cx="40.5" cy="35" rx="5.4" ry="3.6" fill="#9aa3ad"/>`;
+  // cabeza
+  s += `<rect x="27.6" y="27" width="4.8" height="7" fill="${sk}"/>`;
+  if(t === 1) s += `<path d="M20.8 22Q20.8 11 30 11Q39.2 11 39.2 22V31Q34 35 30 35Q26 35 20.8 31Z" fill="#7d848c"/><g fill="#5f666e">${[14,18,22,26,30].map(y => `<circle cx="22.4" cy="${y}" r=".55"/><circle cx="37.6" cy="${y}" r=".55"/>`).join('')}</g>`;
+  s += `<circle cx="30" cy="22" r="7.6" fill="${sk}"/><circle cx="27.3" cy="22.6" r="1" fill="${DK}"/><circle cx="32.7" cy="22.6" r="1" fill="${DK}"/>`;
+  if(t === 0) s += `<path d="M21.6 22Q21.6 12.4 30 12.4Q38.4 12.4 38.4 22V27.5H35.4V20H24.6V27.5H21.6Z" fill="#8a5530"/><path d="M21.6 19.4H38.4V21H21.6Z" fill="#6d3f22"/><rect x="29" y="18.6" width="2" height="6.6" rx=".8" fill="#6d3f22"/>`;
+  if(t === 1) s += `<path d="M22 21Q22 11.6 30 11.6Q38 11.6 38 21Z" fill="#b5bcc4"/><rect x="21.6" y="19.2" width="16.8" height="2.4" fill="#8f98a2"/><rect x="29.1" y="18" width="1.8" height="7.2" rx=".8" fill="#8f98a2"/><path d="M29 12Q28.4 5.6 34 4.8Q32 8 31.4 12Z" fill="${c}"/>`;
+  if(t === 2) s += `<path d="M21.4 23Q21.4 11 30 11Q38.6 11 38.6 23V29.6H21.4Z" fill="#b5bcc4"/><path d="M21.4 23Q21.4 11 30 11V29.6H21.4Z" fill="#fff" opacity=".18"/><rect x="23.6" y="20.6" width="12.8" height="1.6" fill="#2b2f35"/><g fill="#2b2f35">${[25,27,29,31,33,35].map(x => `<rect x="${x-.4}" y="23.4" width=".9" height="3.6"/>`).join('')}</g><path d="M29.4 11.6Q27 2.4 35.6 1.6Q34.4 4 36.8 5.2Q32.4 6 31.4 11.6Z" fill="${c}"/>`;
+  // mano izquierda (lanza) y derecha
+  s += `<circle cx="19.1" cy="50.6" r="2.7" fill="${t === 2 ? '#8f98a2' : sk}"/>`;
+  if(def){
+    s += t === 0 ? `<path d="M37.5 41H50.5V48.5Q50.5 56 44 59Q37.5 56 37.5 48.5Z" fill="#8a5a2c" stroke="#5a3a1c" stroke-width="1"/><path d="M41 41.6V57M44 41.6V58.6M47 41.6V57" stroke="#6f4420" stroke-width=".7"/><circle cx="44" cy="49" r="1.8" fill="#b9a58c"/>`
+      : t === 1 ? `<path d="M36.6 39.5H51.4V48.5Q51.4 57.4 44 61Q36.6 57.4 36.6 48.5Z" fill="#8a5a2c" stroke="#9aa3ad" stroke-width="1.6"/><path d="M41 40.6V58.6M44 40.6V60M47 40.6V58.6" stroke="#6f4420" stroke-width=".7"/><circle cx="44" cy="49" r="2.6" fill="#c3cad1" stroke="#7d858f" stroke-width=".6"/>`
+      : `<path d="M36 39H52V48.5Q52 58 44 62Q36 58 36 48.5Z" fill="${c}" stroke="#9aa3ad" stroke-width="1.6"/><path d="M44 41.5V59.5M38.6 49H49.4" stroke="#f4f1ea" stroke-width="1.6"/><path d="M41 44l6 10M47 44l-6 10" stroke="#f4f1ea" stroke-width=".8" opacity=".7"/><circle cx="44" cy="49" r="2.4" fill="#c3cad1" stroke="#7d858f" stroke-width=".6"/>`;
+  }else{
+    s += `<path d="M42.2 49.6L52.4 20.6L54.6 18.8L54.6 21.6L44.4 50.4Z" fill="#dde3e9"/><path d="M43.3 50L53.5 19.7L54.6 21.6L44.4 50.4Z" fill="#b4bcc5"/><path d="M38.8 49.2L47.6 52.2" stroke="#7a4a22" stroke-width="2" stroke-linecap="round"/><path d="M42.6 51.6L41.6 56" stroke="#5e3a1f" stroke-width="1.8" stroke-linecap="round"/><circle cx="41.3" cy="57" r="1.2" fill="#7a4a22"/>`;
+    s += `<circle cx="41" cy="51" r="2.7" fill="${t === 2 ? '#8f98a2' : sk}"/>`;
+  }
+  return s + `</svg>`;
+}
+const RANKS = ['Recluta', 'Veterano', 'Élite'];
+const rankOf = lv => RANKS[lv <= 3 ? 0 : lv <= 6 ? 1 : 2];
+function cuartelSVG(size){
+  return `<svg viewBox="0 0 40 40" width="${size}" height="${size}" aria-hidden="true"><ellipse cx="20" cy="34.6" rx="16" ry="2.4" fill="#000" opacity=".3"/>
+    <path d="M6 14L12 8.6H28L34 14V20H6Z" fill="#454a54"/><path d="M8 13H32" stroke="#383c45" stroke-width=".6"/><path d="M9.6 11H30.4" stroke="#383c45" stroke-width=".6"/>
+    <rect x="7" y="19.6" width="26" height="6" fill="#d9d5cc"/><path d="M7 19.6H33M7 25.6H33M11 19.6V25.6M16 19.6V25.6M24 19.6V25.6M29 19.6V25.6M11 19.6L16 25.6M29 19.6L24 25.6" stroke="#6b4226" stroke-width=".7"/>
+    <path d="M12.8 21.2V23.6M27.2 21.2V23.6" stroke="#2f5fae" stroke-width="1.4"/>
+    <rect x="7" y="25.6" width="26" height="8.6" fill="#9a958d"/><path d="M7 25.6H33V26.6H7Z" fill="#7a756e"/>
+    <g fill="#b4afa6"><rect x="8.4" y="28" width="2.4" height=".9"/><rect x="11.6" y="31.4" width="2.4" height=".9"/><rect x="26" y="28.6" width="2.4" height=".9"/><rect x="29" y="31.6" width="2.4" height=".9"/></g>
+    <rect x="13.6" y="22.6" width="12.8" height="3.4" fill="#a9a49b"/><g fill="#a9a49b"><rect x="13.6" y="21.4" width="2" height="1.4"/><rect x="17.2" y="21.4" width="2" height="1.4"/><rect x="20.8" y="21.4" width="2" height="1.4"/><rect x="24.4" y="21.4" width="2" height="1.4"/></g>
+    <path d="M16.6 34.2V30.2A3.4 3.4 0 0 1 23.4 30.2V34.2Z" fill="#7a756e"/><path d="M17.6 34.2V30.4A2.4 2.4 0 0 1 22.4 30.4V34.2Z" fill="#3a2a1e"/><path d="M18.8 28.4V34.2M20 28V34.2M21.2 28.4V34.2" stroke="#5a3f28" stroke-width=".5"/>
+    <path d="M11 27V33.4L12.4 32.2L13.8 33.4V27Z" fill="#2f6fd0"/><path d="M26.2 27V33.4L27.6 32.2L29 33.4V27Z" fill="#2f6fd0"/></svg>`;
+}
+const ICO = {
+  duelo:'<path d="M5 3l3.2.8L19 14.6M19 3l-3.2.8L5 14.6M4 20l3.4-3.4M3 17l4 4M20 20l-3.4-3.4M21 17l-4 4"/>',
+  poder:'<path d="M13 2L5.5 13H11L10 22L18.5 10.5H13Z"/>',
+  trofeo:'<path d="M8 3H16V9A4 4 0 0 1 8 9ZM8 5H4.5Q4.5 10 8.5 10.5M16 5H19.5Q19.5 10 15.5 10.5M12 13V17M8.5 21H15.5L14.6 17H9.4Z"/>',
+  reloj:'<circle cx="12" cy="12" r="9"/><path d="M12 7V12L15.5 14"/>'
+};
+const ico = (k, s) => `<svg viewBox="0 0 24 24" width="${s || 18}" height="${s || 18}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
+
+/* ---------- efectos de combate (64×64) ---------- */
+const FX = {
+  guerrero:`<svg viewBox="0 0 64 64"><g stroke="#ffd34d" stroke-width="2.4" stroke-linecap="round"><path d="M32 6V18M32 46V58M6 32H18M46 32H58M13 13L21 21M43 43L51 51M51 13L43 21M21 43L13 51"/></g><path d="M32 18L36 28L46 32L36 36L32 46L28 36L18 32L28 28Z" fill="#fff4c2" stroke="#ffc400" stroke-width="1.6"/></svg>`,
+  mago:`<svg viewBox="0 0 64 64"><defs><radialGradient id="fxm"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#d6b8ff"/><stop offset="1" stop-color="#7a45c9" stop-opacity="0"/></radialGradient></defs><circle cx="32" cy="32" r="16" fill="url(#fxm)"/><g fill="none" stroke="#c9a2ff" stroke-width="2" stroke-linejoin="round"><path d="M32 22L26 14L30 12L22 4"/><path d="M40 28L50 24L48 20L60 16"/><path d="M38 40L46 48L42 50L52 60"/><path d="M24 38L14 44L16 48L4 54"/></g></svg>`,
+  curador:`<svg viewBox="0 0 64 64">${[[32,40,9],[18,30,6],[46,28,6],[26,16,4.5],[40,12,4]].map(([x,y,r]) => `<path d="M${x} ${y+r*.9}C${x-r*1.6} ${y-r*.1} ${x-r*.9} ${y-r*1.3} ${x} ${y-r*.45}C${x+r*.9} ${y-r*1.3} ${x+r*1.6} ${y-r*.1} ${x} ${y+r*.9}Z" fill="#5fbf6a" stroke="#3e8e4a" stroke-width="1"/>`).join('')}</svg>`,
+  escudo:`<svg viewBox="0 0 64 64"><path d="M26 12L40 16V30Q40 42 26 48Q12 42 12 30V16Z" fill="#efe2c4" stroke="#b8945a" stroke-width="2"/><path d="M44 22L47 31L56 34L47 37L44 46L41 37L32 34L41 31Z" fill="#fff4c2" stroke="#ffc400" stroke-width="1.4"/></svg>`,
+  humo:`<svg viewBox="0 0 64 64"><g fill="#b9bcc2">${[[20,46,9],[32,42,11],[45,46,9],[27,36,7],[38,34,7]].map(([x,y,r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g><g fill="#e3e5e8">${[[24,44,5],[34,40,6],[44,44,4]].map(([x,y,r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g></svg>`
+};
+/* ---------- fondo del campo de batalla ---------- */
+const BATTLEFIELD = `<svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect width="360" height="640" fill="#2f3b26"/><rect width="360" height="250" fill="#f1efe2"/>
+  <g fill="#cfc6b4"><rect x="18" y="104" width="22" height="42"/><rect x="18" y="98" width="5" height="7"/><rect x="26.5" y="98" width="5" height="7"/><rect x="35" y="98" width="5" height="7"/><rect x="62" y="118" width="16" height="30"/><rect x="62" y="113" width="4" height="6"/><rect x="68" y="113" width="4" height="6"/><rect x="74" y="113" width="4" height="6"/>
+    <rect x="252" y="112" width="18" height="36"/><rect x="270" y="124" width="56" height="24"/><rect x="296" y="98" width="18" height="50"/><rect x="326" y="114" width="18" height="34"/><path d="M294 98L305 82L316 98Z" fill="#b5654a"/></g>
+  <path d="M0 160Q60 120 130 150T260 140T360 150V250H0Z" fill="#a9c98a"/><path d="M0 190Q80 150 170 185T360 175V250H0Z" fill="#8fb874"/><path d="M0 220Q100 190 200 215T360 205V260H0Z" fill="#76a35f"/>
+  <path d="M150 250Q170 240 190 250Z" fill="#76a35f"/>
+  <g fill="#5d8a49"><circle cx="40" cy="198" r="10"/><circle cx="54" cy="194" r="12"/><circle cx="312" cy="190" r="11"/><circle cx="326" cy="196" r="9"/></g>
+  <path d="M160 250Q190 320 170 400T200 640H240Q205 520 215 420T200 250Z" fill="#b59a6a"/><path d="M160 250Q190 320 170 400T200 640H208Q180 520 190 420T172 250Z" fill="#9c8257"/>
+  <g stroke="#3d4d31" stroke-width="2" stroke-linecap="round">${[[30,300],[90,340],[60,420],[120,480],[40,560],[280,310],[330,370],[260,450],[310,520],[250,590]].map(([x,y]) => `<path d="M${x} ${y}l-3-7M${x} ${y}l0-8M${x} ${y}l3-7"/>`).join('')}</g></svg>`;
+
+/* ---------- duelos ---------- */
+const CLS_DUEL = {guerrero:'Guerrero: sus soldados nacen con +2 niveles', mago:'Mago: le baja 10 % al poder del rival', curador:'Curador: si pierde, sus soldados no mueren'};
+const BEATS = {guerrero:'mago', mago:'curador', curador:'guerrero'};
+const fmtLeft = t => { const ms = new Date(t) - Date.now(); if(ms <= 0) return 'resolviendo…'; const h = Math.floor(ms/3600e3), m = Math.floor(ms%3600e3/60e3); return h ? `${h} h ${m} min` : `${m} min`; };
+let duelData = null;
+async function showDuels(){
+  openSheet(`<div class="clanhd">${cuartelSVG(54)}<div><div class="t">Duelos</div><div class="s">Cargando…</div></div></div>`);
+  try{ duelData = await store.duelsList(); }catch(e){ openSheet(`<h2>Duelos</h2><p class="note">${esc(e.message)}</p><button class="close" data-close>Cerrar</button>`); return; }
+  const d = duelData, me = S.me.id;
+  const card = x => {
+    const mine = x.mine === 'a' ? x.pa : x.pd, riv = x.mine === 'a' ? x.pd : x.pa, rv = x.mine === 'a' ? x.d : x.a;
+    const mx = Math.max(+mine.total, +riv.total, 1);
+    const fin = x.state === 'terminado';
+    return `<li class="duelc" data-duel="${x.id}"><div class="dtop">${faceOf(rv)}<span><b>${x.mine === 'a' ? 'Retaste a' : 'Te retó'} ${esc(rv.name)}</b><small>Nv ${rv.level} · ${fin ? new Date(x.result.at).toLocaleDateString('es-AR', {day:'numeric', month:'short'}) : ico('reloj', 13) + ' ' + fmtLeft(x.ends_at)}</small></span>
+      ${fin ? `<em class="${x.won ? 'win' : 'lose'}">${x.won ? 'Victoria' : 'Derrota'}</em>` : (x.mine === 'd' && !x.defense_ready ? '<em class="warn">Elegí defensa</em>' : '')}</div>
+      <div class="pbar"><i style="width:${Math.round(mine.total/mx*100)}%;background:${esc(safeColor(S.me.color))}"></i><span>Vos ${fmtN(Math.round(mine.total))}</span></div>
+      <div class="pbar"><i style="width:${Math.round(riv.total/mx*100)}%;background:${esc(safeColor(rv.color))}"></i><span>${esc(rv.name)} ${fmtN(Math.round(riv.total))}</span></div></li>`;
+  };
+  openSheet(`<div class="clanhd">${cuartelSVG(54)}<div><div class="t">Duelos</div><div class="s">${d.wins} victorias · ${d.losses} derrotas</div></div></div>
+    <button class="close" id="dnew" ${d.sent_today >= 3 ? 'disabled' : ''}>${ico('duelo', 18)} Retar a un rival${d.sent_today >= 3 ? ' (ya hiciste 3 hoy)' : ` (${3 - d.sent_today} de 3 hoy)`}</button>
+    <p class="note">Gana siempre el que tiene más poder, sin suerte. El duelo dura 24 h y cada km que caminás en ese tiempo te suma 5 % (hasta 50 %).</p>
+    <h3 class="sub">En curso</h3><ol class="rank duels">${d.active.map(card).join('') || '<li style="grid-template-columns:1fr"><span>No tenés duelos en curso.</span></li>'}</ol>
+    ${d.done.length ? `<h3 class="sub">Terminados</h3><ol class="rank duels">${d.done.map(card).join('')}</ol>` : ''}
+    <button id="dback" style="width:100%;margin-top:10px;background:none;color:var(--mute)">Volver al ejército</button>`);
+  $('#dnew').onclick = showTargets;
+  $('#dback').onclick = showArmy;
+  $('#panel').querySelectorAll('[data-duel]').forEach(li => li.onclick = () => {
+    const x = d.active.concat(d.done).find(y => y.id == li.dataset.duel);
+    if(x.state === 'activo' && x.mine === 'd' && !x.defense_ready) return pickSoldiers({duel:x});
+    showDuel(x);
+  });
+}
+async function showTargets(){
+  openSheet('<h2>Elegí a tu rival</h2><p class="note">Cargando…</p>');
+  let list = [];
+  try{ list = await store.duelTargets(); }catch(e){ toast(e.message, 'lose'); return showDuels(); }
+  openSheet(`<h2>Elegí a tu rival</h2><p class="note" style="margin-top:0">Jugadores de hasta 3 niveles de diferencia, que no sean de tu clan. Los nuevos están protegidos sus primeros 7 días.</p>
+    <ol class="rank">${list.map(p => `<li data-riv="${p.id}" style="grid-template-columns:auto minmax(0,1fr) auto;cursor:pointer">${faceOf(p)}<span>${esc(p.name)}${p.clan ? ` <small style="display:inline;color:${esc(safeColor(p.clan.color))}">[${esc(p.clan.name)}]</small>` : ''}<small>Nv ${p.level} · ${CLASSES[p.avatar && p.avatar.cls] ? CLASSES[p.avatar.cls].name : 'sin personaje'} · ${p.army} soldados en cuartel</small></span><b>${ico('duelo', 20)}</b></li>`).join('') || '<li style="grid-template-columns:1fr"><span>Por ahora no hay rivales disponibles de tu nivel.</span></li>'}</ol>
+    <button id="tback" style="width:100%;margin-top:10px;background:none;color:var(--mute)">Volver</button>`);
+  $('#tback').onclick = showDuels;
+  $('#panel').querySelectorAll('[data-riv]').forEach(li => li.onclick = () => pickSoldiers({rival:list.find(p => p.id === li.dataset.riv)}));
+}
+async function pickSoldiers(o){
+  let a; try{ a = await store.myArmy(); }catch(e){ toast(e.message, 'lose'); return; }
+  const bag = (a.soldiers || []).filter(x => x.state === 'mochila').sort((x, y) => y.level - x.level);
+  const sel = new Set(bag.slice(0, 5).map(x => x.id));
+  const rv = o.rival || (o.duel && o.duel.a), L = levelOf(S.me.xp), myCls = S.me.avatar && S.me.avatar.cls, rCls = rv.avatar && rv.avatar.cls;
+  const draw = () => {
+    const sol = bag.filter(x => sel.has(x.id)).reduce((t, x) => t + 5 + 3*x.level, 0);
+    let base = (10*L + sol) * (BEATS[myCls] === rCls ? 1.15 : 1) * (rCls === 'mago' ? .9 : 1);
+    openSheet(`<h2>${o.duel ? 'Tu defensa' : 'Retar a ' + esc(rv.name)}</h2>
+      <p class="note" style="margin-top:0">Elegí hasta 5 soldados del cuartel. Los que mandes quedan en el duelo 24 h${myCls === 'curador' ? '' : ' y, si perdés, caen'}.${o.duel ? ' Si no elegís, defendés automáticamente con tus 5 mejores.' : ''}</p>
+      <div class="lvup" style="display:block"><b>${ico('poder', 16)} Poder base: ${fmtN(Math.round(base))}</b>Héroe ${10*L} + soldados ${sol}${BEATS[myCls] === rCls ? ' · +15 % por ventaja de clase' : ''}${rCls === 'mago' ? ' · −10 % por el mago rival' : ''}. Después suman tu forma (km de 7 días) y lo que camines en las 24 h.</div>
+      <div class="troop">${bag.map(x => `<button data-sol="${x.id}" class="${sel.has(x.id) ? 'sel' : ''}">${soldierSVG(x.kind, x.level, S.me.color)}<small>${rankOf(x.level)} · Nv ${x.level}</small></button>`).join('') || '<p class="note">Tu cuartel está vacío: vas solo con tu héroe. Podés reclutar soldados en el Ejército.</p>'}</div>
+      <button class="close" id="pgo">${ico('duelo', 18)} ${o.duel ? 'Defender con ' : 'Retar con '}${sel.size} soldado${sel.size === 1 ? '' : 's'}</button>
+      <button id="pback" style="width:100%;margin-top:8px;background:none;color:var(--mute)">Volver</button>`);
+    $('#panel').querySelectorAll('[data-sol]').forEach(b => b.onclick = () => { const id = +b.dataset.sol; if(sel.has(id)) sel.delete(id); else if(sel.size < 5) sel.add(id); else toast('Máximo 5 soldados'); draw(); });
+    $('#pback').onclick = o.duel ? showDuels : showTargets;
+    $('#pgo').onclick = async () => {
+      $('#pgo').disabled = true;
+      try{
+        if(o.duel){ await store.duelDefend(o.duel.id, [...sel]); toast('🛡 Defensa lista. ¡Ahora salí a caminar para sumar poder!', 'win'); }
+        else{ await store.duelChallenge(rv.id, [...sel]); toast(`⚔ Retaste a ${rv.name}. El duelo se define en 24 h: ¡caminá para sumar poder!`, 'win'); }
+        showDuels();
+      }catch(e){ $('#pgo').disabled = false; toast(e.message, 'lose'); }
+    };
+  };
+  draw();
+}
+function duelSide(p, who, sols, color, right){
+  return `<div class="dside ${right ? 'r' : ''}"><div class="dsol">${sols.slice(0, 5).map((s, i) => `<span style="--i:${i}">${soldierSVG(s.kind, s.level, color)}</span>`).join('')}</div>
+    <div class="dhero" id="dh${right ? 'R' : 'L'}">${avatarSVG(who.avatar, who.color, who.level)}</div></div>`;
+}
+function showDuel(x, play){
+  const fin = x.state === 'terminado', A = x.a, D = x.d, pa = x.pa, pd = x.pd, mx = Math.max(+pa.total, +pd.total, 1);
+  const iWon = x.won, meA = x.mine === 'a';
+  const rows = p => `<tr><td>Héroe (Nv ${p.level})</td><td>${p.hero}</td></tr><tr><td>Soldados (${p.n})</td><td>${p.soldiers}</td></tr>${p.adv ? '<tr><td>Ventaja de clase</td><td>+15 %</td></tr>' : ''}<tr><td>Forma (${fmtN(p.form_km)} km en 7 días)</td><td>+${p.form_pct} %</td></tr><tr><td>Caminata del duelo (${p.walk_km} km)</td><td>+${p.walk_pct} %</td></tr>${p.mago_pct ? '<tr><td>Hechizo del mago rival</td><td>−10 %</td></tr>' : ''}<tr class="tot"><td>Poder</td><td>${fmtN(Math.round(p.total))}</td></tr>`;
+  let ov = $('#duelov'); if(!ov){ ov = document.createElement('div'); ov.id = 'duelov'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="dbg">${BATTLEFIELD}</div>
+    <div class="dhead"><div class="dbar l"><b>${esc(A.name)}</b><div><i style="width:${Math.round(pa.total/mx*100)}%;background:${esc(safeColor(A.color))}"></i></div><small>${fmtN(Math.round(pa.total))}</small></div>
+      <div class="dbar r"><b>${esc(D.name)}</b><div><i style="width:${Math.round(pd.total/mx*100)}%;background:${esc(safeColor(D.color))}"></i></div><small>${fmtN(Math.round(pd.total))}</small></div></div>
+    <div class="dstage">${duelSide(pa, A, x.a_soldiers || [], A.color, false)}<div class="vs"><svg viewBox="0 0 60 70"><path d="M30 2L56 10V30Q56 54 30 68Q4 54 4 30V10Z" fill="#6d6a66" stroke="#3a3836" stroke-width="2.4"/><path d="M30 7L51 13.5V30Q51 50 30 62Z" fill="#000" opacity=".15"/><text x="30" y="41" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="24" fill="#f4f1ea">VS</text></svg></div>${duelSide(pd, D, x.d_soldiers || [], D.color, true)}<div class="dfx" id="dfx"></div><div class="dban" id="dban" hidden></div></div>
+    <div class="dinfo">
+      <p class="note" style="margin:0 0 6px;text-align:center">${fin ? (x.result.block_name && iWon ? `Ganaste la cuadra ${esc(x.result.block_name)}, +50 XP${x.result.coin ? ' y 1 moneda' : ''}.` : x.result.block_name && !iWon ? `Perdiste la cuadra ${esc(x.result.block_name)}. +10 XP por pelear.` : iWon ? '+50 XP.' : '+10 XP por pelear.') : `${ico('reloj', 13)} Se define en ${fmtLeft(x.ends_at)}. Cada km que camines te suma 5 % (máx. 50 %).`}</p>
+      <div class="dtab"><table><tbody>${rows(meA ? pa : pd)}</tbody></table><table><tbody>${rows(meA ? pd : pa)}</tbody></table></div>
+      <p class="note" style="font-size:12px;text-align:center">${esc(CLS_DUEL[pa.cls] || '')}${CLS_DUEL[pa.cls] && CLS_DUEL[pd.cls] ? ' · ' : ''}${esc(CLS_DUEL[pd.cls] || '')}. Guerrero vence a Mago, Mago a Curador, Curador a Guerrero.</p>
+      <div style="display:flex;gap:8px">${fin ? '<button class="close" id="dreplay" style="flex:1;background:var(--asph2);color:var(--chalk)">Ver de nuevo</button>' : (x.mine === 'd' && !x.defense_ready ? '<button class="close" id="ddef" style="flex:1">Elegir defensa</button>' : '')}<button class="close" id="dclose" style="flex:1">Cerrar</button></div>
+    </div>`;
+  ov.className = 'open';
+  $('#dclose').onclick = () => { ov.className = ''; ov.innerHTML = ''; if($('#sheet').classList.contains('open')) showDuels(); };
+  if($('#ddef')) $('#ddef').onclick = () => { ov.className = ''; pickSoldiers({duel:x}); };
+  if(fin){
+    const run = () => {
+      const L = $('#dhL'), R = $('#dhR'), fx = $('#dfx'), ban = $('#dban');
+      [L, R].forEach(e => e.className = 'dhero'); ban.hidden = true; fx.innerHTML = '';
+      const aWon = x.winner === A.id, win = aWon ? L : R, lose = aWon ? R : L, wCls = aWon ? pa.cls : pd.cls, lCls = aWon ? pd.cls : pa.cls;
+      setTimeout(() => { L.classList.add('lungeL'); R.classList.add('lungeR'); }, 200);
+      setTimeout(() => { fx.innerHTML = `<span class="pop">${FX[lCls] || FX.escudo}</span>`; }, 600);
+      setTimeout(() => { L.classList.remove('lungeL'); R.classList.remove('lungeR'); void L.offsetWidth; L.classList.add('lungeL'); R.classList.add('lungeR'); }, 1300);
+      setTimeout(() => { fx.innerHTML = `<span class="pop">${FX[wCls] || FX.guerrero}</span>`; }, 1700);
+      setTimeout(() => { lose.classList.add('fall'); win.classList.add('jump'); fx.innerHTML = `<span class="pop slow" style="left:${aWon ? 70 : 30}%">${FX.humo}</span>`; if(navigator.vibrate) navigator.vibrate(iWon ? [60,40,120] : 300); }, 2500);
+      setTimeout(() => { ban.className = 'dban ' + (iWon ? 'win' : 'lose'); ban.innerHTML = `<span>${iWon ? '¡VICTORIA!' : 'DERROTA'}</span>`; ban.hidden = false; }, 3000);
+    };
+    $('#dreplay').onclick = run;
+    run();
+    if(!x.seen) store.duelSeen(x.id).catch(() => {});
+  }
+}
+// Al abrir el juego: resultados nuevos y retos recibidos
+async function checkDuels(){
+  if(S.visitor || !store.duelsList) return;
+  let d; try{ d = await store.duelsList(); }catch(e){ return; }
+  const res = d.done.find(x => !x.seen);
+  if(res){ showDuel(res, true); return; }
+  const inc = d.active.find(x => x.mine === 'd' && !x.notified);
+  if(inc){ toast(`⚔ ${inc.a.name} te retó a duelo. Elegí tu defensa en Ejército → Duelos y caminá para sumar poder.`, 'lose'); store.duelSeen(inc.id).catch(() => {}); }
+}
+
 /* ---------- clanes ---------- */
 const EMBLEMS = {
   espada:'M5 .5L6.2 2V6.4H7.6V7.4H5.6V9.5H4.4V7.4H2.4V6.4H3.8V2Z',
@@ -1150,14 +1355,22 @@ const EMBLEMS = {
   estrella:'M5 .4L6.3 3.5L9.6 3.8L7.1 6L7.9 9.3L5 7.6L2.1 9.3L2.9 6L.4 3.8L3.7 3.5Z',
   corona:'M.8 8.6L1.4 2.4L3.4 4.6L5 1.2L6.6 4.6L8.6 2.4L9.2 8.6Z',
   llama:'M5 .4Q8.6 3.6 8.2 6.4Q7.8 9.4 5 9.6Q2.2 9.4 1.8 6.4Q1.6 4.6 3.4 3.2Q3.4 5 4.6 5.4Q4 3 5 .4Z',
-  luna:'M6.2 .6A4.6 4.6 0 1 0 9.4 7.2A3.8 3.8 0 1 1 6.2 .6Z'
+  luna:'M6.2 .6A4.6 4.6 0 1 0 9.4 7.2A3.8 3.8 0 1 1 6.2 .6Z',
+  lobo:'M1 9.6L2.2 7.2L1.2 6.4L2.6 5.2L2.8 2.6L4.2 3.8L5 1L6 3.4L8.2 4.2L9.4 5.6L7.6 5.8L8.6 7L6.8 7L6.6 8.4L8 9.6Z',
+  aguila:'M5 2.2L5.9 3.6L9.6 1.4L8.8 4.2L9.8 4.4L7.2 6.4L6.2 6.2L6.8 9.4L5 8.2L3.2 9.4L3.8 6.2L2.8 6.4L.2 4.4L1.2 4.2L.4 1.4L4.1 3.6Z',
+  leon:'M5 .4L6 1.8L7.6 1.2L7.8 2.9L9.4 3.6L8.6 5L9.4 6.4L7.8 7.1L7.6 8.8L6 8.2L5 9.6L4 8.2L2.4 8.8L2.2 7.1L.6 6.4L1.4 5L.6 3.6L2.2 2.9L2.4 1.2L4 1.8ZM3.8 4.4A.5.5 0 1 0 3.8 5.4A.5.5 0 1 0 3.8 4.4ZM6.2 4.4A.5.5 0 1 0 6.2 5.4A.5.5 0 1 0 6.2 4.4ZM4.2 6.4H5.8L5 7.2Z',
+  dragon:'M1 9L2.6 6.6L1.2 5.4L3.2 4.9L3.4 2.4L5 3.8L6.2.8L6.8 3.6L9.4 3L8 5.2L9.6 6.4L7.2 6.8L6.4 9.4L5 7.6Z',
+  hacha:'M4.4 .6H5.6V9.6H4.4ZM5.6 2.4Q9 .4 9.6 2.6Q8.6 4.4 9.6 6.4Q9 8.6 5.6 6.6ZM4.4 2.4Q1 .4 .4 2.6Q1.4 4.4 .4 6.4Q1 8.6 4.4 6.6Z',
+  ancla:'M5 .3A1.35 1.35 0 1 1 4.99 .3ZM5 1.1A.55.55 0 1 0 5.01 1.1ZM4.4 2.9H5.6V3.9H7.4V4.9H5.6V8.4Q7.6 8.1 8.4 6.4L7.6 6.2L9.4 5.2L9.6 7.2L9 6.8Q7.9 9.4 5 9.6Q2.1 9.4 1 6.8L.4 7.2L.6 5.2L2.4 6.2L1.6 6.4Q2.4 8.1 4.4 8.4V4.9H2.6V3.9H4.4Z',
+  rayo:'M6.2 .4L1.8 5.6H4.6L3.6 9.6L8.2 4H5.4Z',
+  montana:'M.3 9.2L3.6 3.2L5 5.4L6.8 2L9.7 9.2ZM6.8 2L7.9 4.6L7.2 4.2L6.6 4.8L6 4.1L5.6 4.5Z'
 };
-const EMB_NAMES = {espada:'Espada', escudo:'Escudo', torre:'Torre', arbol:'Árbol', estrella:'Estrella', corona:'Corona', llama:'Llama', luna:'Luna'};
+const EMB_NAMES = {espada:'Espada', escudo:'Escudo', torre:'Torre', arbol:'Árbol', estrella:'Estrella', corona:'Corona', llama:'Llama', luna:'Luna', lobo:'Lobo', aguila:'Águila', leon:'León', dragon:'Dragón', hacha:'Hacha', ancla:'Ancla', rayo:'Rayo', montana:'Montaña'};
 const CLAN_COLORS = ['#ffc400','#e6261f','#0a5cff','#2bb34a','#9b3dff','#ff7a00','#00b8d9','#ff3d9a','#f4f1ea','#111111'];
 const lightColor = c => { const n = parseInt(safeColor(c).slice(1), 16); return ((n>>16)*299 + ((n>>8)&255)*587 + (n&255)*114)/1000 > 160; };
 function clanBadge(cl, size){
   const c = safeColor(cl && cl.color), e = EMBLEMS[cl && cl.emblem] || EMBLEMS.escudo, fg = lightColor(c) ? '#15171c' : '#fff';
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 1.5L21.5 5V12Q21.5 19.5 12 23Q2.5 19.5 2.5 12V5Z" fill="${c}" stroke="#0d0f14" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 1.5L21.5 5V12Q21.5 19.5 12 23Z" fill="#000" opacity=".14"/><g transform="translate(6.5 6.2) scale(1.1)"><path d="${e}" fill="${fg}"/></g></svg>`;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 1.5L21.5 5V12Q21.5 19.5 12 23Q2.5 19.5 2.5 12V5Z" fill="${c}" stroke="#0d0f14" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 1.5L21.5 5V12Q21.5 19.5 12 23Z" fill="#000" opacity=".14"/><g transform="translate(6.5 6.2) scale(1.1)"><path d="${e}" fill="${fg}" fill-rule="evenodd"/></g></svg>`;
 }
 const ROLE = {lider:'👑 Líder', capitan:'⭐ Capitán', miembro:'Miembro'};
 let clanPoll = null, clanLast = 0;
@@ -1341,7 +1554,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04d`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04e`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -1390,20 +1603,25 @@ async function showArmy(){
   const cls = CLASSES[S.me.avatar && S.me.avatar.cls], L = levelOf(S.me.xp), lvl = L + (S.me.avatar && S.me.avatar.cls === 'guerrero' ? 2 : 0);
   const sol = a.soldiers || [], bag = sol.filter(x => x.state === 'mochila'), planted = sol.filter(x => x.state === 'plantado'), fallen = sol.filter(x => x.state === 'muerto');
   const days = t => Math.max(0, Math.ceil((new Date(t) - Date.now())/86400000));
-  const row = (icon, title, sub, btn) => `<li style="grid-template-columns:34px minmax(0,1fr) auto"><span style="font-size:24px;text-align:center">${icon}</span><span>${title}<small>${sub}</small></span>${btn || '<b></b>'}</li>`;
-  openSheet(`<h2>Tu ejército</h2>
+  const row = (icon, title, sub, btn) => `<li style="grid-template-columns:38px minmax(0,1fr) auto"><span class="solico">${icon}</span><span>${title}<small>${sub}</small></span>${btn || '<b></b>'}</li>`;
+  const fig = x => soldierSVG(x.kind, x.level, S.me.color);
+  const inDuel = sol.filter(x => x.state === 'duelo');
+  openSheet(`<div class="clanhd">${cuartelSVG(54)}<div><div class="t">Tu ejército</div><div class="s">Cuartel ${bag.length}/10 · ${planted.length} defendiendo${inDuel.length ? ` · ${inDuel.length} en duelo` : ''}</div></div></div>
+    ${S.visitor || !NATIVE && VIEW ? '' : `<button class="close" id="aduel" style="margin:0 0 10px">${ico('duelo', 18)} Duelos</button>`}
     <div class="lvup" style="display:block"><b>${fmtN(S.me.coins)} monedas</b>${cls ? esc(cls.name) + ' · ' + esc(cls.skill) : 'Elegí un personaje para tener habilidad especial'}</div>
     <div class="buy">
-      <button data-buy="def"><span>🛡</span><b>Defensor</b><small>Nivel ${lvl} · ${heartsFor(lvl)} corazones</small><em>15 monedas</em></button>
-      <button data-buy="atk"><span>⚔</span><b>Atacante</b><small>Nivel ${lvl} · se usa solo</small><em>15 monedas</em></button>
+      <button data-buy="def"><span class="solbig">${soldierSVG('def', lvl, S.me.color)}</span><b>Defensor</b><small>Nivel ${lvl} · ${heartsFor(lvl)} corazones</small><em>15 monedas</em></button>
+      <button data-buy="atk"><span class="solbig">${soldierSVG('atk', lvl, S.me.color)}</span><b>Atacante</b><small>Nivel ${lvl} · se usa solo</small><em>15 monedas</em></button>
     </div>
     <p class="note">El defensor se planta en una cuadra tuya: cada pasada de un rival le saca 1 corazón (1 por jugador cada 10 min), y quien le saca el último conquista la cuadra. El atacante viaja en tu mochila: al pasar por una cuadra defendida se usa solo; si su nivel es igual o mayor, conquistás en esa pasada.</p>
-    <h3 class="sh">Mochila (${bag.length}/10)</h3>
-    <ol class="rank">${bag.length ? bag.map(x => row(x.kind === 'def' ? '🛡' : '⚔', `${x.kind === 'def' ? 'Defensor' : 'Atacante'} · nivel ${x.level}`, x.kind === 'def' ? `${heartsFor(x.level)} corazones al plantarlo` : 'Listo para atacar', x.kind === 'def' ? `<button data-plant="${x.id}" class="mini">Plantar</button>` : '')).join('') : '<li style="grid-template-columns:1fr"><span>Vacía. Comprá soldados con tus monedas.</span></li>'}</ol>
+    <h3 class="sh">Cuartel (${bag.length}/10)</h3>
+    <ol class="rank">${bag.length ? bag.map(x => row(fig(x), `${x.kind === 'def' ? 'Defensor' : 'Atacante'} ${rankOf(x.level).toLowerCase()} · nivel ${x.level}`, x.kind === 'def' ? `${heartsFor(x.level)} corazones al plantarlo` : 'Listo para atacar', x.kind === 'def' ? `<button data-plant="${x.id}" class="mini">Plantar</button>` : '')).join('') : '<li style="grid-template-columns:1fr"><span>Vacía. Comprá soldados con tus monedas.</span></li>'}</ol>
     <h3 class="sh">Plantados (${planted.length}/5)</h3>
-    <ol class="rank">${planted.length ? planted.map(x => row('🛡', `${esc(x.block_name || 'Cuadra')} · nivel ${x.level}`, `${hearts(x.hp, x.max_hp)} · vence en ${days(x.expires_at)} días${x.healed ? ' · ya usó su vida extra' : ''}`)).join('') : '<li style="grid-template-columns:1fr"><span>Ninguno todavía.</span></li>'}</ol>
+    <ol class="rank">${planted.length ? planted.map(x => row(fig(x), `${esc(x.block_name || 'Cuadra')} · nivel ${x.level}`, `${hearts(x.hp, x.max_hp)} · vence en ${days(x.expires_at)} días${x.healed ? ' · ya usó su vida extra' : ''}`)).join('') : '<li style="grid-template-columns:1fr"><span>Ninguno todavía.</span></li>'}</ol>
+    ${inDuel.length ? `<h3 class="sh">En duelo (${inDuel.length})</h3><ol class="rank">${inDuel.map(x => row(fig(x), `${x.kind === 'def' ? 'Defensor' : 'Atacante'} · nivel ${x.level}`, 'Vuelve al cuartel cuando termine el duelo')).join('')}</ol>` : ''}
     ${fallen.length ? `<h3 class="sh">Caídos en las últimas 24 h</h3><ol class="rank">${fallen.map(x => row('💀', `${x.kind === 'def' ? 'Defensor' : 'Atacante'} · nivel ${x.level}`, x.killed_by ? 'Lo derribó ' + esc(x.killed_by) : 'Cayó en batalla', a.can_revive ? `<button data-revive="${x.id}" class="mini">Revivir</button>` : '')).join('')}</ol>${S.me.avatar && S.me.avatar.cls === 'mago' && !a.can_revive ? '<p class="note">Ya usaste tu revivir de hoy.</p>' : ''}` : ''}
     <button class="close" data-close>Volver al mapa</button>`);
+  if($('#aduel')) $('#aduel').onclick = showDuels;
   $('#panel').querySelectorAll('[data-buy]').forEach(b => b.onclick = async () => {
     if(S.me.coins < 15){ toast('Necesitás 15 monedas. Caminá y abrí cofres para juntar más.', 'lose'); return; }
     b.disabled = true;
@@ -1507,7 +1725,7 @@ map.on('drag zoomend', () => { if(S.freeUntil > Date.now()) S.freeUntil = Date.n
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
     m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0, photo:r.photo || null, instagram:r.instagram || '', igPublic:r.ig_public !== false, clan:r.clan || null};
-  S.readyRes(); updateClanBtn(); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
+  S.readyRes(); updateClanBtn(); setTimeout(checkDuels, 2500); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
   hud();
   store.subscribe(o => setOwner(o, true));
   loadProducts();
