@@ -72,6 +72,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sign);outline-o
 .photo{display:flex;gap:14px;align-items:center;margin:6px 0 4px}
 .btnlike{display:grid;place-items:center;min-height:44px;border-radius:12px;background:var(--asph2);color:var(--chalk);font-weight:600;cursor:pointer;margin:0}
 .rank small a{color:var(--sign);text-decoration:none}
+.clanbtn{position:fixed;z-index:500;right:10px;top:calc(env(safe-area-inset-top) + 112px);display:flex;align-items:center;gap:6px;background:rgba(21,23,28,.92);color:var(--chalk);border:1px solid #3a3e48;border-radius:99px;padding:4px 12px 4px 6px;min-height:36px;font:600 13px Barlow,system-ui,sans-serif;max-width:46vw}
+.clanbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.clanbtn[hidden]{display:none}
+.clanhd{display:flex;gap:12px;align-items:center;margin-bottom:10px}.clanhd .t{font:800 22px 'Barlow Condensed',Barlow,sans-serif}.clanhd .s{color:var(--mute);font-size:13px}
+h3.sub{font:700 15px Barlow,sans-serif;margin:16px 0 6px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}.swatches .sw{flex:0 0 34px;width:34px;height:34px;min-width:0;min-height:0;border-radius:50%;border:2px solid #3a3e48;padding:0}.swatches .sw.sel{border-color:var(--chalk);box-shadow:0 0 0 2px var(--sign)}
+.embs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 10px}.embs button{display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--asph2);border:2px solid transparent;border-radius:10px;padding:6px 2px;min-height:0;color:var(--chalk)}.embs button.sel{border-color:var(--sign)}.embs small{font-size:11px;color:var(--mute)}
+.acts{display:flex;gap:6px}.acts button,.rank button.ghost,.rank li>button{min-height:34px;padding:0 10px;font-size:13px;border-radius:9px}
+button.ghost{background:var(--asph2);color:var(--chalk)}.dots{font-size:18px!important}
+.invite{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;background:var(--asph2);border-radius:12px;padding:10px 12px;margin-top:12px}.invite small{display:block;color:var(--mute);font-size:12px}.invite code{font:800 20px 'Barlow Condensed',monospace;letter-spacing:2px;color:var(--sign)}.invite button{min-height:36px;padding:0 12px}
+.chatlog{height:46vh;overflow-y:auto;background:#101216;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:82%;align-self:flex-start;background:var(--asph2);border-radius:12px 12px 12px 4px;padding:6px 10px}.msg.mine{align-self:flex-end;background:#3a3216;border-radius:12px 12px 4px 12px}
+.msg b{font-size:12px}.msg p{margin:2px 0;font-size:14px;line-height:1.35;word-wrap:break-word}.msg small{font-size:11px;color:var(--mute)}.msg .rep{background:none;border:0;color:var(--mute);min-height:0;padding:0 2px;font-size:12px}
+.chatin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}.chatin input{background:var(--asph2);border:1px solid #3a3e48;color:var(--chalk);border-radius:12px;padding:0 12px;min-height:44px;font:inherit}.chatin button{min-width:48px;border-radius:12px}
 .rank{list-style:none;padding:0}
 .rank li{display:grid;grid-template-columns:24px 34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--asph2)}
 .rank li.me{background:var(--asph2);border-radius:10px}

@@ -327,6 +327,11 @@ class LocalStore{
   async myRedemptions(){ return []; }
   async myRecord(by){ return {by, rows:[]}; }
   async setSocial(ig, pub){ return {instagram:ig || null, ig_public:pub}; }
+  async clanInfo(){ return {clan:null, requests:[]}; }
+  async clansList(){ return []; }
+  async clanCreate(){ throw new Error('Los clanes funcionan solo jugando online'); }
+  async clanJoin(){ throw new Error('Los clanes funcionan solo jugando online'); }
+  async clanRequest(){ throw new Error('Los clanes funcionan solo jugando online'); }
   async uploadPhoto(){ throw new Error('En el modo demo no se guardan fotos'); }
   async removePhoto(){ return {photo:null}; }
   async myCheckins(){ return (this.d.checks || {})[today()] || []; }
@@ -386,7 +391,7 @@ class SupaStore{
   async loadBlocks(segs, bb){
     const ids = new Set(segs.map(s => s.id));
     const rows = await this.rpc('conquista_blocks_in', {p_min_lat:bb[0], p_min_lon:bb[1], p_max_lat:bb[2], p_max_lon:bb[3]});
-    return rows.filter(b => ids.has(b.id)).map(b => ({id:b.id, owner:b.owner, name:b.name, color:b.color}));
+    return rows.filter(b => ids.has(b.id)).map(b => ({id:b.id, owner:b.owner, name:b.name, color:b.color, clan:b.clan, emblem:b.clan_emblem, clanColor:b.clan_color, clanName:b.clan_name}));
   }
   async conquer(s, pos){
     return this.rpc('conquista_conquer', {p_token:this.t, p_id:s.id, p_name:s.name || null, p_path:s.coords, p_len:s.len,
@@ -401,7 +406,7 @@ class SupaStore{
     this.sb.channel('conquista').on('postgres_changes', {event:'*', schema:'public', table:'conquista_blocks'}, async ({new:b}) => {
       if(!b || !b.id) return;
       const p = b.owner ? await this.player(b.owner) : null;
-      cb({id:b.id, owner:b.owner, name:p && p.name, color:p && p.color});
+      cb({id:b.id, owner:b.owner, name:p && p.name, color:p && p.color, clan:p && p.clan, emblem:p && p.clan_emblem, clanColor:p && p.clan_color, clanName:p && p.clan_name});
     }).subscribe();
   }
   async products(){
@@ -420,6 +425,19 @@ class SupaStore{
   async myRedemptions(){ return this.rpc('conquista_my_redemptions', {p_token:this.t}); }
   async myRecord(by){ return this.rpc('conquista_history', {p_token:this.t, p_by:by}); }
   async setSocial(ig, pub){ return this.rpc('conquista_set_social', {p_token:this.t, p_instagram:ig, p_ig_public:pub}); }
+  async clanInfo(){ return this.rpc('conquista_clan_info', {p_token:this.t}); }
+  async clansList(q){ return this.rpc('conquista_clans_list', {p_q:q || null}); }
+  async clanCreate(name, color, emblem){ return this.rpc('conquista_clan_create', {p_token:this.t, p_name:name, p_color:color, p_emblem:emblem}); }
+  async clanJoin(code){ return this.rpc('conquista_clan_join', {p_token:this.t, p_code:code}); }
+  async clanRequest(id){ return this.rpc('conquista_clan_request', {p_token:this.t, p_clan:id}); }
+  async clanCancelReq(id){ return this.rpc('conquista_clan_cancel_request', {p_token:this.t, p_clan:id}); }
+  async clanAnswer(pid, ok){ return this.rpc('conquista_clan_answer', {p_token:this.t, p_player:pid, p_accept:ok}); }
+  async clanLeave(){ return this.rpc('conquista_clan_leave', {p_token:this.t}); }
+  async clanManage(pid, action){ return this.rpc('conquista_clan_manage', {p_token:this.t, p_player:pid, p_action:action}); }
+  async clanSettings(o){ return this.rpc('conquista_clan_settings', {p_token:this.t, p_open:o.open ?? null, p_color:o.color || null, p_emblem:o.emblem || null, p_new_code:!!o.newCode}); }
+  async clanMsgs(after){ return this.rpc('conquista_clan_msgs', {p_token:this.t, p_after:after || 0}); }
+  async clanSend(body){ return this.rpc('conquista_clan_send', {p_token:this.t, p_body:body}); }
+  async clanReport(id){ return this.rpc('conquista_clan_report', {p_token:this.t, p_msg:id}); }
   async fn(name, body){
     const url = CFG.SUPABASE_URL + '/functions/v1/' + name;
     let st, d;
@@ -476,15 +494,15 @@ const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff
 /* ---------- gráficas del mapa (Bloque 1, rediseño) ---------- */
 // El color del jugador entra como parámetro; luces y sombras van como capas semitransparentes encima.
 const GFX = {
-  flag: c => `<svg width="20" height="24" viewBox="0 0 20 24"><path d="M4 23V3.2" stroke="#0d0f14" stroke-width="2.6" stroke-linecap="round"/><path d="M4 22.6V3.4" stroke="#a5814f" stroke-width="1.1" stroke-linecap="round"/><path d="M4.35 22.6V3.4" stroke="#6e5232" stroke-width=".45"/><path d="M4 .7Q5.6 1.9 5.2 3.2Q4.6 3.9 4 3.9Q3.4 3.9 2.8 3.2Q2.4 1.9 4 .7Z" fill="#c9c6c0" stroke="#0d0f14" stroke-width=".7"/><path d="M4 1.2Q5.1 2.1 4.8 3.1Q4.4 3.5 4 3.5Z" fill="#9b8a6a"/><rect x="2.7" y="3.9" width="2.6" height="1.1" rx=".5" fill="#f2b632" stroke="#0d0f14" stroke-width=".5"/><path d="M4.9 4.9L19.2 10.6L4.9 16.3Z" fill="${c}" stroke="#0d0f14" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.9 10.6L19.2 10.6L4.9 16.3Z" fill="#000" opacity=".2"/><path d="M5.9 6.5L14.6 10" stroke="#fff" stroke-width=".7" stroke-linecap="round" opacity=".35"/></svg>`,
+  flag: (c, emb, ec) => `<svg width="20" height="24" viewBox="0 0 20 24"><path d="M4 23V3.2" stroke="#0d0f14" stroke-width="2.6" stroke-linecap="round"/><path d="M4 22.6V3.4" stroke="#a5814f" stroke-width="1.1" stroke-linecap="round"/><path d="M4.35 22.6V3.4" stroke="#6e5232" stroke-width=".45"/><path d="M4 .7Q5.6 1.9 5.2 3.2Q4.6 3.9 4 3.9Q3.4 3.9 2.8 3.2Q2.4 1.9 4 .7Z" fill="#c9c6c0" stroke="#0d0f14" stroke-width=".7"/><path d="M4 1.2Q5.1 2.1 4.8 3.1Q4.4 3.5 4 3.5Z" fill="#9b8a6a"/><rect x="2.7" y="3.9" width="2.6" height="1.1" rx=".5" fill="${ec || '#f2b632'}" stroke="#0d0f14" stroke-width=".5"/><path d="M4.9 4.9L19.2 10.6L4.9 16.3Z" fill="${c}" stroke="#0d0f14" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.9 10.6L19.2 10.6L4.9 16.3Z" fill="#000" opacity=".2"/><path d="M5.9 6.5L14.6 10" stroke="#fff" stroke-width=".7" stroke-linecap="round" opacity=".35"/>${emb && EMBLEMS[emb] ? `<g transform="translate(6.6 8.2) scale(.48)"><path d="${EMBLEMS[emb]}" fill="${lightColor(c) ? '#15171c' : '#fff'}" stroke="#0d0f14" stroke-width=".8" paint-order="stroke"/></g>` : ''}</svg>`,
   chest: () => `<svg viewBox="0 0 30 27" width="30" height="27"><rect x="2.5" y="11.6" width="25" height="12.4" rx="1.3" fill="#f9b21d" stroke="#5c3b0c" stroke-width="1"/><rect x="4.7" y="13.9" width="20.6" height="8" rx=".6" fill="#93461c" stroke="#5c3b0c" stroke-width=".5"/><rect x="4.95" y="19.3" width="20.1" height="2.4" fill="#b35f27"/><rect x="4.95" y="14.15" width="20.1" height="1" fill="#7a3716"/><path d="M3.4 12.6H26.6" stroke="#ffd862" stroke-width=".6"/><path d="M2 12.3V9.6Q2 3.1 8.2 3H21.8Q28 3.1 28 9.6V12.3Z" fill="#b05e28" stroke="#5c3b0c" stroke-width="1"/><path d="M7.6 4.1H22.4Q24.6 4.4 25.4 6.4H4.6Q5.4 4.4 7.6 4.1Z" fill="#c98049"/><path d="M2 12.3V9.6Q2 3.1 7.6 3H9.4Q5.3 5.3 5 12.3Z" fill="#f9b21d" stroke="#5c3b0c" stroke-width=".8" stroke-linejoin="round"/><path d="M28 12.3V9.6Q28 3.1 22.4 3H20.6Q24.7 5.3 25 12.3Z" fill="#f9b21d" stroke="#5c3b0c" stroke-width=".8" stroke-linejoin="round"/><path d="M3.3 11.4Q3.4 5.5 7.4 3.9M26.7 11.4Q26.6 5.5 22.6 3.9" fill="none" stroke="#ffd862" stroke-width=".5"/><rect x="2" y="10.9" width="26" height="1.7" rx=".4" fill="#f9b21d" stroke="#5c3b0c" stroke-width=".8"/><g fill="#5c3b0c"><circle cx="3.6" cy="9.3" r=".45"/><circle cx="26.4" cy="9.3" r=".45"/><circle cx="3.7" cy="13.3" r=".45"/><circle cx="26.3" cy="13.3" r=".45"/><circle cx="3.7" cy="22.7" r=".45"/><circle cx="26.3" cy="22.7" r=".45"/></g><rect x="12.4" y="8.4" width="5.2" height="3.8" rx=".9" fill="#43444c" stroke="#15161a" stroke-width=".7"/><rect x="13.7" y="9.6" width="2.6" height="4.8" fill="#2d2e34" stroke="#15161a" stroke-width=".5"/><path d="M12.5 14.1H17.5V16.6Q17.5 19 15 19Q12.5 19 12.5 16.6Z" fill="#3a3b42" stroke="#15161a" stroke-width=".7"/><path d="M13.1 14.6H16.9" stroke="#6a6b74" stroke-width=".5"/><circle cx="15" cy="16" r=".65" fill="#0b0b0e"/><path d="M14.65 16.3L14.45 17.7H15.55L15.35 16.3Z" fill="#0b0b0e"/></svg>`,
   chestOpen: () => `<svg viewBox="0 0 30 27" width="30" height="27"><path d="M4.6 2.4H25.4Q27.1 2.5 27.7 4.6L24.6 11.2H5.4L2.3 4.6Q2.9 2.5 4.6 2.4Z" fill="#5a5f66" stroke="#3e2c20" stroke-width=".9" stroke-linejoin="round"/><path d="M5.3 4.6H24.7L22.8 9.9H7.2Z" fill="#14161a"/><path d="M6.2 2.9H23.8Q25.4 3.1 25.9 4.1H4.1Q4.6 3.1 6.2 2.9Z" fill="#7d6253"/><path d="M2.5 12.6L5.4 10.8H24.6L27.5 12.6Z" fill="#857b76" stroke="#3e2c20" stroke-width=".8" stroke-linejoin="round"/><path d="M5.6 12.1L6.4 11.5H23.6L24.4 12.1Z" fill="#0f1013"/><rect x="2.5" y="12.6" width="25" height="11.4" rx="1.2" fill="#5a5f66" stroke="#3e2c20" stroke-width="1"/><rect x="4.6" y="14.4" width="20.8" height="7.8" rx=".7" fill="#7d6253" stroke="#3e2c20" stroke-width=".6"/><g fill="#3e2c20"><circle cx="3.7" cy="13.9" r=".42"/><circle cx="26.3" cy="13.9" r=".42"/><circle cx="3.7" cy="22.8" r=".42"/><circle cx="26.3" cy="22.8" r=".42"/></g><path d="M13.1 12.6H16.9V15.8Q16.9 17.3 15 17.3Q13.1 17.3 13.1 15.8Z" fill="#544a45" stroke="#3e2c20" stroke-width=".6"/><path d="M14.6 15.4L15.9 19.3" stroke="#3e2c20" stroke-width="1.6" stroke-linecap="round"/><path d="M14.6 15.4L15.9 19.3" stroke="#5e5550" stroke-width=".8" stroke-linecap="round"/></svg>`,
   chestSpecial: () => `<svg viewBox="0 0 30 27" width="38" height="34"><g fill="#f3c46a"><path d="M3.4 2.2L4 4.1L5.9 4.7L4 5.3L3.4 7.2L2.8 5.3L.9 4.7L2.8 4.1Z"/><path d="M26.6 1.2L27.1 2.6L28.5 3.1L27.1 3.6L26.6 5L26.1 3.6L24.7 3.1L26.1 2.6Z"/><path d="M27.6 13.4L28 14.4L29 14.8L28 15.2L27.6 16.2L27.2 15.2L26.2 14.8L27.2 14.4Z"/></g><rect x="3.2" y="12.4" width="23.6" height="11.6" rx="1.3" fill="#fbb317" stroke="#6b4510" stroke-width="1"/><path d="M3.7 17.5Q14 21.5 26.3 15.2V22.8Q26.3 23.5 25.6 23.5H4.4Q3.7 23.5 3.7 22.8Z" fill="#f2911b"/><path d="M3.2 12.6V10.2Q3.2 4.1 9 4H21Q26.8 4.1 26.8 10.2V12.6Z" fill="#ffd23a" stroke="#6b4510" stroke-width="1"/><path d="M7.4 5.6H14.2" stroke="#fff3b8" stroke-width=".9" stroke-linecap="round"/><path d="M3.2 12.6V10.2Q3.2 4.1 8.2 4H9.8Q6.2 6 5.9 12.6Z" fill="#f7a31d" stroke="#6b4510" stroke-width=".7" stroke-linejoin="round"/><path d="M26.8 12.6V10.2Q26.8 4.1 21.8 4H20.2Q23.8 6 24.1 12.6Z" fill="#f7a31d" stroke="#6b4510" stroke-width=".7" stroke-linejoin="round"/><rect x="3.2" y="11.6" width="23.6" height="1.7" rx=".4" fill="#ffc62a" stroke="#6b4510" stroke-width=".7"/><rect x="14.1" y="4" width="1.8" height="8" fill="#ffbf1f" stroke="#6b4510" stroke-width=".6"/><g fill="#ffc62a" stroke="#6b4510" stroke-width=".6"><path d="M3.2 20.6Q6 20.6 6.2 23.5H4.5Q3.2 23.5 3.2 22.2Z"/><path d="M26.8 20.6Q24 20.6 23.8 23.5H25.5Q26.8 23.5 26.8 22.2Z"/><path d="M3.2 13.3H6.1Q6.1 16 3.2 16.2Z"/><path d="M26.8 13.3H23.9Q23.9 16 26.8 16.2Z"/></g><g fill="#6b4510"><circle cx="4.1" cy="14.2" r=".38"/><circle cx="25.9" cy="14.2" r=".38"/><circle cx="4.1" cy="22.6" r=".38"/><circle cx="25.9" cy="22.6" r=".38"/></g><path d="M15 9.6L17.5 11.1V14.3L15 15.8L12.5 14.3V11.1Z" fill="#e7a52b" stroke="#6b4510" stroke-width=".7" stroke-linejoin="round"/><path d="M15 10.6L16.6 11.6V13.8L15 14.8L13.4 13.8V11.6Z" fill="#c8173f"/><path d="M15 10.6L16.6 11.6V12.6L15 12Z" fill="#ff6f8e"/><path d="M15 12V14.8L13.4 13.8V12.6Z" fill="#8e0f2c" opacity=".7"/></svg>`,
   shield: c => `<svg viewBox="0 0 30 34" width="30" height="34"><path d="M15 1.6L27.6 7.1V16Q27.6 27.6 15 32.6Q2.4 27.6 2.4 16V7.1Z" fill="${c}" stroke="#0b0809" stroke-width="1.3" stroke-linejoin="round"/><path d="M15 1.6L27.6 7.1V16Q27.6 27.6 15 32.6Q2.4 27.6 2.4 16V7.1Z" fill="#000" opacity=".55"/><path d="M15 4.3L25 8.7V16Q25 25.7 15 30Q5 25.7 5 16V8.7Z" fill="${c}"/><path d="M15 4.3L25 8.7V16Q25 25.7 15 30Z" fill="#000" opacity=".13"/><path d="M15 9.4V25.2M10 14.8H20" stroke="#ece3cc" stroke-width="3.1" stroke-linecap="round"/></svg>`
 };
 const flagIcons = {};
-const flagIcon = c => flagIcons[c] || (flagIcons[c] = L.divIcon({className:'', iconSize:[20,24], iconAnchor:[4,23],
-  html:GFX.flag(safeColor(c))}));
+const flagIcon = (c, emb, ec) => { const k = c + (emb || '') + (ec || ''); return flagIcons[k] || (flagIcons[k] = L.divIcon({className:'', iconSize:[20,24], iconAnchor:[4,23],
+  html:GFX.flag(safeColor(c), emb, ec && safeColor(ec))})); };
 const chestIcon = (open, big) => L.divIcon({className:'', iconSize:big?[38,34]:[30,27], iconAnchor:big?[19,30]:[15,24],
   html:`<div style="opacity:${open?.45:1};filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));line-height:0">${big ? GFX.chestSpecial() : open ? GFX.chestOpen() : GFX.chest()}</div>`});
 
@@ -569,7 +587,7 @@ function defIcon(d){
 function paint(s){
   s.line.setStyle(styleFor(s));
   const o = S.owners.get(s.id), d = S.defs.get(s.id);
-  const icon = d ? defIcon(d) : o ? flagIcon(o.color) : null;
+  const icon = d ? defIcon(d) : o ? flagIcon(o.color, o.emblem, o.clanColor) : null;
   if(icon){ if(s.flag) s.flag.setIcon(icon); else s.flag = L.marker(s.mid, {icon, interactive:false, keyboard:false}).addTo(flags); s.flag.setZIndexOffset(d ? 500 : 0); }
   else if(s.flag){ flags.removeLayer(s.flag); s.flag = null; }
 }
@@ -802,7 +820,7 @@ function sample(p){
 }
 async function conquer(s, p){
   const prev = S.owners.get(s.id);
-  setOwner({id:s.id, owner:S.me.id, name:S.me.name, color:S.me.color}, false);
+  setOwner({id:s.id, owner:S.me.id, name:S.me.name, color:S.me.color, clan:S.me.clan && S.me.clan.id, emblem:S.me.clan && S.me.clan.emblem, clanColor:S.me.clan && S.me.clan.color, clanName:S.me.clan && S.me.clan.name}, false);
   S.me.blocks++; S.session.blocks++;
   const undo = msg => {
     if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
@@ -814,6 +832,14 @@ async function conquer(s, p){
     const r = await store.conquer(s, p);
     if(r.ok === false) return undo(r.reason || 'rechazado');
     const nm = s.name ? s.name : 'la cuadra';
+    if(r.ally){
+      if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
+      S.me.blocks = Math.max(0, S.me.blocks-1); S.session.blocks = Math.max(0, S.session.blocks-1);
+      const c = S.cover.get(s.id); if(c){ c.fill(0); c.claimed = 1; }
+      toast(`🤝 ${nm} es de ${r.owner_name || 'un compañero'}, de tu clan: entre compañeros no se roban cuadras`);
+      applyState(r); hud();
+      return;
+    }
     if(r.protected){
       if(prev) setOwner(prev, false); else setOwner({id:s.id, owner:null}, false);
       S.me.blocks = Math.max(0, S.me.blocks-1); S.session.blocks = Math.max(0, S.session.blocks-1);
@@ -862,6 +888,7 @@ function applyState(r){
   const before = levelOf(S.me.xp);
   S.me.xp = Number(r.xp) || 0; S.me.coins = r.coins|0; S.me.locked = r.coins_locked|0;
   if(r.blocks_owned !== undefined) S.me.blocks = r.blocks_owned;
+  if(r.clan !== undefined){ const k = JSON.stringify(r.clan); if(k !== JSON.stringify(S.me.clan || null)){ S.me.clan = r.clan; updateClanBtn(); } }
   if(r.total_m !== undefined){ S.me.m = Number(r.total_m) + S.pend.m; S.me.steps = Number(r.total_steps) + S.pend.steps; }
   const after = levelOf(S.me.xp);
   for(let L = before+1; L <= after; L++) levelUp(L);
@@ -987,7 +1014,8 @@ let tT; function toast(t, kind){ const el = $('#toast'); el.textContent = t; el.
 function info(s){
   const o = S.owners.get(s.id), d = S.defs.get(s.id), mine = o && S.me && o.owner === S.me.id, nm = s.name || 'Cuadra sin nombre';
   if(S.planting && !VIEW){
-    if(!mine){ toast('Elegí una cuadra tuya (de tu color) para plantar el defensor', 'lose'); return; }
+    const ally = o && S.me.clan && o.clan === S.me.clan.id;
+    if(!mine && !ally){ toast('Elegí una cuadra tuya o de tu clan para plantar el defensor', 'lose'); return; }
     if(d){ toast('Esa cuadra ya tiene un defensor', 'lose'); return; }
     const id = S.planting; S.planting = null;
     store.plant(id, s.id).then(r => { toast(`🛡 Defensor plantado en ${nm}: ${r.hp} corazones durante 7 días`, 'win'); loadDefenders(); })
@@ -999,7 +1027,7 @@ function info(s){
     toast(`${nm} · defensor de ${d.name} (${CLASSES[d.cls] ? CLASSES[d.cls].name.toLowerCase() : 'jugador'}), ${lv}: ${hearts(d.hp, d.max_hp)}`, mine ? 'win' : '');
     return;
   }
-  toast(`${nm} · ${Math.round(s.len)} m · ${o ? (mine ? 'tuya' + (VIEW ? '' : ': podés plantarle un defensor desde el Ejército') : 'bandera de ' + o.name) : 'libre, ¡caminala!'}`);
+  toast(`${nm} · ${Math.round(s.len)} m · ${o ? (mine ? 'tuya' + (VIEW ? '' : ': podés plantarle un defensor desde el Ejército') : 'bandera de ' + o.name + (o.clanName ? ` (clan ${o.clanName})` : '')) : 'libre, ¡caminala!'}`);
 }
 function openSheet(html){ $('#panel').innerHTML = html; $('#sheet').classList.add('open'); $('#panel').scrollTop = 0; }
 function closeSheet(){ $('#sheet').classList.remove('open'); }
@@ -1113,6 +1141,158 @@ function showProfile(){
   };
 }
 
+/* ---------- clanes ---------- */
+const EMBLEMS = {
+  espada:'M5 .5L6.2 2V6.4H7.6V7.4H5.6V9.5H4.4V7.4H2.4V6.4H3.8V2Z',
+  escudo:'M5 .6L9 2V5Q9 8.3 5 9.6Q1 8.3 1 5V2Z',
+  torre:'M1.5 9.5V1.2H3V2.5H4.3V1.2H5.7V2.5H7V1.2H8.5V9.5H6.2V7Q5 5.8 3.8 7V9.5Z',
+  arbol:'M5 .5Q8.8 .8 8.8 4.4Q8.8 7 5.7 7.3V9.5H4.3V7.3Q1.2 7 1.2 4.4Q1.2 .8 5 .5Z',
+  estrella:'M5 .4L6.3 3.5L9.6 3.8L7.1 6L7.9 9.3L5 7.6L2.1 9.3L2.9 6L.4 3.8L3.7 3.5Z',
+  corona:'M.8 8.6L1.4 2.4L3.4 4.6L5 1.2L6.6 4.6L8.6 2.4L9.2 8.6Z',
+  llama:'M5 .4Q8.6 3.6 8.2 6.4Q7.8 9.4 5 9.6Q2.2 9.4 1.8 6.4Q1.6 4.6 3.4 3.2Q3.4 5 4.6 5.4Q4 3 5 .4Z',
+  luna:'M6.2 .6A4.6 4.6 0 1 0 9.4 7.2A3.8 3.8 0 1 1 6.2 .6Z'
+};
+const EMB_NAMES = {espada:'Espada', escudo:'Escudo', torre:'Torre', arbol:'Árbol', estrella:'Estrella', corona:'Corona', llama:'Llama', luna:'Luna'};
+const CLAN_COLORS = ['#ffc400','#e6261f','#0a5cff','#2bb34a','#9b3dff','#ff7a00','#00b8d9','#ff3d9a','#f4f1ea','#111111'];
+const lightColor = c => { const n = parseInt(safeColor(c).slice(1), 16); return ((n>>16)*299 + ((n>>8)&255)*587 + (n&255)*114)/1000 > 160; };
+function clanBadge(cl, size){
+  const c = safeColor(cl && cl.color), e = EMBLEMS[cl && cl.emblem] || EMBLEMS.escudo, fg = lightColor(c) ? '#15171c' : '#fff';
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 1.5L21.5 5V12Q21.5 19.5 12 23Q2.5 19.5 2.5 12V5Z" fill="${c}" stroke="#0d0f14" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 1.5L21.5 5V12Q21.5 19.5 12 23Z" fill="#000" opacity=".14"/><g transform="translate(6.5 6.2) scale(1.1)"><path d="${e}" fill="${fg}"/></g></svg>`;
+}
+const ROLE = {lider:'👑 Líder', capitan:'⭐ Capitán', miembro:'Miembro'};
+let clanPoll = null, clanLast = 0;
+function updateClanBtn(){
+  let b = $('#bClan');
+  if(!b){ b = document.createElement('button'); b.id = 'bClan'; b.className = 'clanbtn'; b.setAttribute('aria-label', 'Clan'); document.body.appendChild(b); b.onclick = () => showClan('miembros'); }
+  b.hidden = !!S.visitor;
+  b.innerHTML = S.me && S.me.clan ? clanBadge(S.me.clan, 26) + `<span>${esc(S.me.clan.name)}</span>` : `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6Q15.6 4.9 19.6 5.8V11.4Q19.6 18 12 21.6Q4.4 18 4.4 11.4V5.8Q8.4 4.9 12 2.6Z"/><path d="M9 11.5l2 2 4-4"/></svg><span>Clan</span>`;
+}
+function stopClanPoll(){ if(clanPoll){ clearInterval(clanPoll); clanPoll = null; } }
+async function showClan(tab){
+  stopClanPoll();
+  openSheet('<h2>Clan</h2><p class="note">Cargando…</p>');
+  let d;
+  try{ d = await store.clanInfo(); }catch(e){ openSheet(`<h2>Clan</h2><p class="note">${esc(e.message)}</p><button class="close" data-close>Cerrar</button>`); return; }
+  if(!d.clan){ S.me.clan = null; updateClanBtn(); return showNoClan(d); }
+  const c = d.clan, role = d.role, boss = role === 'lider', officer = role === 'lider' || role === 'capitan';
+  S.me.clan = {id:c.id, name:c.name, color:c.color, emblem:c.emblem, role}; updateClanBtn();
+  const tb = d.members.reduce((a, m) => a + (m.blocks|0), 0), km = d.members.reduce((a, m) => a + (Number(m.m)||0), 0);
+  const tabs = [['miembros','Miembros'],['chat','Chat']].concat(boss ? [['ajustes','Ajustes']] : []);
+  let body = '';
+  if(tab === 'chat'){
+    body = `<div class="chatlog" id="chatlog"><p class="note">Cargando mensajes…</p></div>
+      <div class="chatin"><input type="text" id="chatmsg" maxlength="300" placeholder="Escribí a tu clan…" autocomplete="off"><button id="chatsend" aria-label="Enviar">➤</button></div>
+      <p class="note" style="margin-top:6px">Sé respetuoso. No se permiten links, teléfonos ni mails. Tocá ⚑ para denunciar un mensaje.</p>`;
+  }else if(tab === 'ajustes' && boss){
+    body = `<label>Color del estandarte</label><div class="swatches">${CLAN_COLORS.map(x => `<button data-col="${x}" class="sw${x === c.color ? ' sel' : ''}" style="background:${x}" aria-label="${x}"></button>`).join('')}</div>
+      <label>Emblema</label><div class="embs">${Object.keys(EMBLEMS).map(k => `<button data-emb="${k}" class="${k === c.emblem ? 'sel' : ''}">${clanBadge({color:c.color, emblem:k}, 30)}<small>${EMB_NAMES[k]}</small></button>`).join('')}</div>
+      <label class="chk"><input type="checkbox" id="copen" ${c.open ? 'checked' : ''}> Aceptar solicitudes de cualquier jugador</label>
+      <button class="close" id="csave" style="margin-top:12px">Guardar</button>
+      <button id="ccode" style="width:100%;margin-top:8px;background:var(--asph2);color:var(--chalk)">Generar código de invitación nuevo</button>
+      <p class="note">Generar un código nuevo anula el anterior.</p>`;
+  }else{
+    body = (officer && d.requests.length ? `<h3 class="sub">Quieren entrar (${d.requests.length})</h3><ol class="rank">${d.requests.map(p => `<li style="grid-template-columns:auto minmax(0,1fr) auto">${faceOf(p)}<span>${esc(p.name)}<small>Nivel ${p.level} · ${fmtKm(p.m)} km</small></span><span class="acts"><button data-acc="${p.id}">Aceptar</button><button data-rej="${p.id}" class="ghost">No</button></span></li>`).join('')}</ol>` : '')
+      + `<ol class="rank">${d.members.map(m => {
+          const can = !m.me && (boss || (role === 'capitan' && m.role === 'miembro'));
+          return `<li class="${m.me ? 'me' : ''}" style="grid-template-columns:auto minmax(0,1fr) auto">${faceOf(m)}<span>${esc(m.name)}${m.me ? ' (vos)' : ''}<small>${ROLE[m.role]} · Nv ${m.level} · ${fmtKm(m.m)} km · ${fmtN(m.blocks)} cuadras</small></span>${can ? `<button class="ghost dots" data-mem="${m.id}" aria-label="Opciones">⋯</button>` : '<span></span>'}</li>`; }).join('')}</ol>
+      <div class="invite"><div><b>Código de invitación</b><small>Pasáselo a tus amigos: lo ponen en Clan → Unirme con código</small></div><code>${esc(c.code)}</code><button id="cshare">Compartir</button></div>
+      <button id="cleave" style="width:100%;margin-top:12px;background:none;color:#ff6b6b">Salir del clan</button>`;
+  }
+  openSheet(`<div class="clanhd">${clanBadge(c, 54)}<div><div class="t">${esc(c.name)}</div><div class="s">${d.members.length}/20 miembros · ${fmtN(tb)} cuadras · ${fmtKm(km)} km</div></div></div>
+    <div class="tabs">${tabs.map(([k, n]) => `<button data-ctab="${k}" class="${tab === k ? 'sel' : ''}">${n}</button>`).join('')}</div>${body}
+    <button class="close" data-close style="margin-top:12px">Cerrar</button>`);
+  $('#panel').querySelectorAll('[data-ctab]').forEach(b => b.onclick = () => showClan(b.dataset.ctab));
+  const act = (p, again) => p.then(() => showClan(again || tab)).catch(e => toast(e.message, 'lose'));
+  $('#panel').querySelectorAll('[data-acc]').forEach(b => b.onclick = () => act(store.clanAnswer(b.dataset.acc, true)));
+  $('#panel').querySelectorAll('[data-rej]').forEach(b => b.onclick = () => act(store.clanAnswer(b.dataset.rej, false)));
+  $('#panel').querySelectorAll('[data-mem]').forEach(b => b.onclick = () => {
+    const m = d.members.find(x => x.id === b.dataset.mem);
+    const opts = boss ? [['capitan','Hacer capitán'],['miembro','Hacer miembro'],['lider','Pasarle el liderazgo'],['expulsar','Expulsar del clan']] : [['expulsar','Expulsar del clan']];
+    openSheet(`<h2>${esc(m.name)}</h2><p class="note" style="margin-top:0">${ROLE[m.role]} · Nivel ${m.level}</p>${opts.filter(([k]) => k !== m.role).map(([k, n]) => `<button class="close" data-do="${k}" style="margin-top:8px;${k === 'expulsar' ? 'background:#5a1d1d;color:#fff' : 'background:var(--asph2);color:var(--chalk)'}">${n}</button>`).join('')}<button id="mback" style="width:100%;margin-top:10px;background:none;color:var(--mute)">Volver</button>`);
+    $('#mback').onclick = () => showClan('miembros');
+    $('#panel').querySelectorAll('[data-do]').forEach(x => x.onclick = () => {
+      const k = x.dataset.do;
+      if((k === 'expulsar' || k === 'lider') && !confirm(k === 'lider' ? `¿Pasarle el liderazgo a ${m.name}? Vos quedás como capitán.` : `¿Expulsar a ${m.name} del clan?`)) return;
+      act(store.clanManage(m.id, k), 'miembros');
+    });
+  });
+  if($('#cshare')) $('#cshare').onclick = async () => {
+    const txt = `¡Sumate a mi clan "${c.name}" en Conquista! Bajá el juego en ${CFG.WEB_URL || 'linkshop.com.ar/conquista'} y en Clan → Unirme con código poné: ${c.code}`;
+    try{ if(navigator.share){ await navigator.share({text:txt}); return; } }catch(e){ return; }
+    try{ await navigator.clipboard.writeText(txt); toast('Invitación copiada', 'win'); }catch(e){ toast('Código: ' + c.code); }
+  };
+  if($('#cleave')) $('#cleave').onclick = () => {
+    if(!confirm(boss && d.members.length > 1 ? 'Si salís, el liderazgo pasa a otro miembro. Después tenés que esperar 48 h para entrar a otro clan. ¿Salir?' : d.members.length === 1 ? 'Sos el único miembro: el clan se va a borrar. ¿Salir?' : 'Después de salir tenés que esperar 48 h para entrar a otro clan. ¿Salir?')) return;
+    store.clanLeave().then(r => { applyState(r); S.me.clan = null; updateClanBtn(); refreshFlags(); showClan('miembros'); }).catch(e => toast(e.message, 'lose'));
+  };
+  if(tab === 'ajustes' && boss){
+    let col = c.color, emb = c.emblem;
+    $('#panel').querySelectorAll('[data-col]').forEach(b => b.onclick = () => { col = b.dataset.col; $('#panel').querySelectorAll('[data-col]').forEach(x => x.classList.toggle('sel', x === b)); $('#panel').querySelectorAll('[data-emb]').forEach(x => x.querySelector('svg').outerHTML = clanBadge({color:col, emblem:x.dataset.emb}, 30)); });
+    $('#panel').querySelectorAll('[data-emb]').forEach(b => b.onclick = () => { emb = b.dataset.emb; $('#panel').querySelectorAll('[data-emb]').forEach(x => x.classList.toggle('sel', x === b)); });
+    $('#csave').onclick = () => act(store.clanSettings({open:$('#copen').checked, color:col, emblem:emb}).then(() => { toast('Clan actualizado', 'win'); refreshFlags(); }), 'ajustes');
+    $('#ccode').onclick = () => { if(confirm('¿Generar un código nuevo? El anterior deja de funcionar.')) act(store.clanSettings({newCode:true}), 'miembros'); };
+  }
+  if(tab === 'chat'){
+    clanLast = 0; const log = $('#chatlog'); log.innerHTML = '';
+    const draw = msgs => {
+      if(!msgs.length && !log.children.length){ log.innerHTML = '<p class="note" id="chatempty">Todavía no hay mensajes. ¡Saludá a tu clan!</p>'; return; }
+      if(msgs.length && $('#chatempty')) $('#chatempty').remove();
+      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+      for(const m of msgs){
+        if(m.id <= clanLast) continue; clanLast = m.id;
+        const el = document.createElement('div'); el.className = 'msg' + (m.me ? ' mine' : '');
+        const t = new Date(m.at).toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit'});
+        el.innerHTML = `${m.me ? '' : `<b style="color:${esc(safeColor(m.color))}">${esc(m.name || '?')}</b>`}<p>${m.deleted ? '<i>Mensaje borrado por moderación</i>' : esc(m.body)}</p><small>${t}${!m.me && !m.deleted ? ` · <button class="rep" data-rep="${m.id}" aria-label="Denunciar">⚑</button>` : ''}</small>`;
+        log.appendChild(el);
+      }
+      if(atBottom || msgs.length) log.scrollTop = log.scrollHeight;
+      log.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { if(confirm('¿Denunciar este mensaje? Lo va a revisar un moderador.')) store.clanReport(+b.dataset.rep).then(() => toast('Gracias, lo vamos a revisar', 'win')).catch(e => toast(e.message, 'lose')); });
+    };
+    const pull = async () => { if(!document.body.contains(log) || !$('#sheet').classList.contains('open')){ stopClanPoll(); return; } try{ draw(await store.clanMsgs(clanLast)); }catch(e){} };
+    await pull(); clanPoll = setInterval(pull, 4000);
+    const send = async () => {
+      const i = $('#chatmsg'), t = i.value.trim(); if(!t) return;
+      $('#chatsend').disabled = true;
+      try{ await store.clanSend(t); i.value = ''; await pull(); }catch(e){ toast(e.message, 'lose'); }
+      $('#chatsend').disabled = false; i.focus();
+    };
+    $('#chatsend').onclick = send; $('#chatmsg').onkeydown = e => { if(e.key === 'Enter') send(); };
+  }
+}
+async function showNoClan(d){
+  const L = levelOf(S.me.xp), wait = d.left_at && (new Date(d.left_at).getTime() + 48*3600e3 > Date.now()) ? Math.ceil((new Date(d.left_at).getTime() + 48*3600e3 - Date.now())/3600e3) : 0;
+  let list = [];
+  try{ list = await store.clansList(); }catch(e){}
+  const pend = new Set((d.requests || []).map(r => r.clan));
+  let col = CLAN_COLORS[0], emb = 'escudo';
+  openSheet(`<h2>Clanes</h2><p class="note" style="margin-top:0">Armá un clan con tus amigos: no se pueden robar cuadras entre ustedes, pueden defender las cuadras de los compañeros y su estandarte aparece en el mapa.</p>
+    ${wait ? `<p class="note" style="color:#ffb84d">Saliste de un clan hace poco: podés entrar a otro en ${wait} h.</p>` : ''}
+    <h3 class="sub">Unirme con código</h3><div class="code"><input type="text" id="jcode" maxlength="6" placeholder="ABC123" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase"><button id="jgo">Unirme</button></div>
+    <h3 class="sub">Clanes abiertos</h3>
+    <ol class="rank">${list.filter(x => x.open).map(x => `<li style="grid-template-columns:auto minmax(0,1fr) auto">${clanBadge(x, 34)}<span>${esc(x.name)}<small>${x.members}/20 miembros · ${fmtN(x.blocks)} cuadras · ${x.km} km</small></span>${x.members >= 20 ? '<small>Lleno</small>' : pend.has(x.id) ? `<button class="ghost" data-cancel="${x.id}">Pedido ✓</button>` : `<button data-req="${x.id}">Pedir</button>`}</li>`).join('') || '<li style="grid-template-columns:1fr"><span>Todavía no hay clanes abiertos. ¡Creá el primero!</span></li>'}</ol>
+    <h3 class="sub">Crear un clan</h3>
+    ${L < 3 ? `<p class="note">Necesitás nivel 3 para crear un clan (estás en el ${L}). Mientras, podés unirte a uno.</p>` : `
+    <label for="cname">Nombre</label><div class="code"><input type="text" id="cname" maxlength="24" placeholder="Los Caminantes del Norte" autocomplete="off"></div>
+    <label>Color del estandarte</label><div class="swatches">${CLAN_COLORS.map((x, i) => `<button data-col="${x}" class="sw${i ? '' : ' sel'}" style="background:${x}" aria-label="${x}"></button>`).join('')}</div>
+    <label>Emblema</label><div class="embs">${Object.keys(EMBLEMS).map(k => `<button data-emb="${k}" class="${k === emb ? 'sel' : ''}">${clanBadge({color:col, emblem:k}, 30)}<small>${EMB_NAMES[k]}</small></button>`).join('')}</div>
+    <button class="close" id="cnew" style="margin-top:12px">Crear clan · 50 monedas</button>
+    <p class="note">Tenés ${fmtN(S.me.coins)} monedas. Máximo 20 miembros por clan.</p>`}
+    <button id="cclose" data-close style="width:100%;margin-top:10px;background:none;color:var(--mute)">Cerrar</button>`);
+  const joined = r => { applyState(r); S.me.clan = r.clan || null; updateClanBtn(); refreshFlags(); toast(`¡Bienvenido a ${r.clan ? r.clan.name : 'tu clan'}!`, 'win'); showClan('miembros'); };
+  $('#jgo').onclick = () => store.clanJoin($('#jcode').value).then(joined).catch(e => toast(e.message, 'lose'));
+  $('#panel').querySelectorAll('[data-req]').forEach(b => b.onclick = () => store.clanRequest(b.dataset.req).then(() => { toast('Solicitud enviada: te avisamos cuando te acepten', 'win'); showClan('miembros'); }).catch(e => toast(e.message, 'lose')));
+  $('#panel').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => store.clanCancelReq(b.dataset.cancel).then(() => showClan('miembros')).catch(e => toast(e.message, 'lose')));
+  if($('#cnew')){
+    $('#panel').querySelectorAll('[data-col]').forEach(b => b.onclick = () => { col = b.dataset.col; $('#panel').querySelectorAll('[data-col]').forEach(x => x.classList.toggle('sel', x === b)); $('#panel').querySelectorAll('[data-emb]').forEach(x => x.querySelector('svg').outerHTML = clanBadge({color:col, emblem:x.dataset.emb}, 30)); });
+    $('#panel').querySelectorAll('[data-emb]').forEach(b => b.onclick = () => { emb = b.dataset.emb; $('#panel').querySelectorAll('[data-emb]').forEach(x => x.classList.toggle('sel', x === b)); });
+    $('#cnew').onclick = () => store.clanCreate($('#cname').value, col, emb).then(joined).catch(e => toast(e.message, 'lose'));
+  }
+}
+// Al cambiar de clan, repinta las banderas propias con el nuevo estandarte
+function refreshFlags(){
+  for(const [id, o] of S.owners) if(o.owner === S.me.id){ o.clan = S.me.clan ? S.me.clan.id : null; o.emblem = S.me.clan ? S.me.clan.emblem : null; o.clanColor = S.me.clan ? S.me.clan.color : null; const s = S.segs.get(id); if(s) paint(s); }
+}
+
 /* ---------- mi registro: pasos, km y cuadras por día / mes / año ---------- */
 const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 async function showRecord(by, metric){
@@ -1161,7 +1341,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04c`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04d`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -1326,8 +1506,8 @@ map.on('drag zoomend', () => { if(S.freeUntil > Date.now()) S.freeUntil = Date.n
     $('#rtry').onclick = () => location.reload(); $('#rdiag').onclick = showDiag; return; }
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
-    m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0, photo:r.photo || null, instagram:r.instagram || '', igPublic:r.ig_public !== false};
-  S.readyRes(); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
+    m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0, photo:r.photo || null, instagram:r.instagram || '', igPublic:r.ig_public !== false, clan:r.clan || null};
+  S.readyRes(); updateClanBtn(); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
   hud();
   store.subscribe(o => setOwner(o, true));
   loadProducts();
