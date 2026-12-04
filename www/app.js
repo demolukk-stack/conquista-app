@@ -501,7 +501,23 @@ const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView(CFG.DEF
 // Si algún día se quiere un fondo (ej. MapTiler con clave), poner TILE_URL en config.js.
 if(CFG.TILE_URL) L.tileLayer(CFG.TILE_URL, {maxZoom:20, attribution:CFG.TILE_ATTR || '© OpenStreetMap'}).addTo(map);
 map.attributionControl.addAttribution('Calles © OpenStreetMap');
-const labels = L.layerGroup(), town = L.layerGroup(), lines = L.layerGroup().addTo(map), flags = L.layerGroup().addTo(map), chests = L.layerGroup().addTo(map);
+// Capa que solo pone en pantalla los marcadores cercanos a lo que se ve (el resto queda guardado, fuera del DOM)
+const CullGroup = L.LayerGroup.extend({
+  initialize(){ L.LayerGroup.prototype.initialize.call(this); this._all = new Set(); },
+  addLayer(l){ this._all.add(l); if(this._map && this._b && this._b.contains(l.getLatLng())) L.LayerGroup.prototype.addLayer.call(this, l); return this; },
+  removeLayer(l){ this._all.delete(l); return L.LayerGroup.prototype.removeLayer.call(this, l); },
+  clearLayers(){ this._all.clear(); return L.LayerGroup.prototype.clearLayers.call(this); },
+  hasLayer(l){ return this._all.has(l); },
+  onAdd(map){ L.LayerGroup.prototype.onAdd.call(this, map); map.on('moveend', this._cull, this); this._cull(); },
+  onRemove(map){ map.off('moveend', this._cull, this); L.LayerGroup.prototype.onRemove.call(this, map); this._b = null; },
+  _cull(){
+    if(!this._map) return;
+    const b = this._b = this._map.getBounds().pad(0.35), add = L.LayerGroup.prototype.addLayer, del = L.LayerGroup.prototype.removeLayer;
+    for(const l of this._all){ const on = !!this._layers[L.stamp(l)], v = b.contains(l.getLatLng()); if(v && !on) add.call(this, l); else if(!v && on) del.call(this, l); }
+  }
+});
+const labels = new CullGroup(), town = new CullGroup(), lines = L.layerGroup().addTo(map), flags = new CullGroup().addTo(map), chests = new CullGroup().addTo(map);
+const svgUrl = sv => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sv.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
 const meDot = L.circleMarker(CFG.DEFAULT_CENTER, {radius:9, color:'#fff', weight:3, fillOpacity:1, fillColor:'#e6261f'});
 const accCircle = L.circle(CFG.DEFAULT_CENTER, {radius:10, weight:1, color:'#fff', opacity:.5, fillOpacity:.08, interactive:false});
 /* ---------- gráficas del mapa (Bloque 1, rediseño) ---------- */
@@ -514,10 +530,11 @@ const GFX = {
   shield: c => `<svg viewBox="0 0 30 34" width="30" height="34"><path d="M15 1.6L27.6 7.1V16Q27.6 27.6 15 32.6Q2.4 27.6 2.4 16V7.1Z" fill="${c}" stroke="#0b0809" stroke-width="1.3" stroke-linejoin="round"/><path d="M15 1.6L27.6 7.1V16Q27.6 27.6 15 32.6Q2.4 27.6 2.4 16V7.1Z" fill="#000" opacity=".55"/><path d="M15 4.3L25 8.7V16Q25 25.7 15 30Q5 25.7 5 16V8.7Z" fill="${c}"/><path d="M15 4.3L25 8.7V16Q25 25.7 15 30Z" fill="#000" opacity=".13"/><path d="M15 9.4V25.2M10 14.8H20" stroke="#ece3cc" stroke-width="3.1" stroke-linecap="round"/></svg>`
 };
 const flagIcons = {};
-const flagIcon = (c, emb, ec) => { const k = c + (emb || '') + (ec || ''); return flagIcons[k] || (flagIcons[k] = L.divIcon({className:'', iconSize:[20,24], iconAnchor:[4,23],
-  html:GFX.flag(safeColor(c), emb, ec && safeColor(ec))})); };
-const chestIcon = (open, big) => L.divIcon({className:'', iconSize:big?[38,34]:[30,27], iconAnchor:big?[19,30]:[15,24],
-  html:`<div style="opacity:${open?.45:1};filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));line-height:0">${big ? GFX.chestSpecial() : open ? GFX.chestOpen() : GFX.chest()}</div>`});
+const flagIcon = (c, emb, ec) => { const k = c + (emb || '') + (ec || ''); return flagIcons[k] || (flagIcons[k] = L.icon({className:'mimg', iconSize:[20,24], iconAnchor:[4,23],
+  iconUrl:svgUrl(GFX.flag(safeColor(c), emb, ec && safeColor(ec)))})); };
+const chestIcons = {};
+const chestIcon = (open, big) => { const k = (open ? 'o' : 'c') + (big ? 'b' : ''); return chestIcons[k] || (chestIcons[k] = L.icon({className:'cimg' + (open ? ' opened' : ''), iconSize:big?[38,34]:[30,27], iconAnchor:big?[19,30]:[15,24],
+  iconUrl:svgUrl((big ? GFX.chestSpecial() : open ? GFX.chestOpen() : GFX.chest()).replace(/(<svg[^>]*>)/, '$1<ellipse cx="15" cy="25.4" rx="12.5" ry="1.6" fill="#000" opacity=".35"/>'))})); };
 
 /* ---------- aldea medieval: edificios de fantasía en el centro de las manzanas ---------- */
 const SH = '<ellipse cx="20" cy="34.4" rx="15" ry="2.6" fill="#000" opacity=".28"/>';
@@ -537,7 +554,7 @@ const BTYPES = [['casa',28],['casas',14],['bosque',18],['torre',8],['taberna',8]
 function strHash(t){ let h = 2166136261; for(let i=0;i<t.length;i++){ h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function pickType(h){ let r = h % 100; for(const [t, w] of BTYPES){ if(r < w) return t; r -= w; } return 'casa'; }
 const bldIcons = {};
-const bldIcon = t => bldIcons[t] || (bldIcons[t] = L.divIcon({className:'', iconSize:[40,40], iconAnchor:[20,32], html:`<svg viewBox="0 0 40 40" width="40" height="40">${BLD[t]}</svg>`}));
+const bldIcon = t => bldIcons[t] || (bldIcons[t] = L.icon({className:'mimg', iconSize:[40,40], iconAnchor:[20,32], iconUrl:svgUrl(`<svg viewBox="0 0 40 40" width="40" height="40">${BLD[t]}</svg>`)}));
 const bgrid = new Map(), BCELL = 0.0004, BLDS = [];
 // Índice espacial de cuadras: cada consulta mira solo las cuadras cercanas, no todas las cargadas
 const SGRID = new Map(), GC = 0.002;
@@ -1079,6 +1096,7 @@ async function showRanking(by){
 }
 
 function showProfile(){
+  if(!S.me) return toast('Conectando… esperá un segundo');
   const simOk = DEMO || CFG.ALLOW_SIM, L = levelOf(S.me.xp), nx = xpFor(L+1), cu = xpFor(L);
   let av = Object.assign({skin:0, hair:0}, S.me.avatar), color = S.me.color;   // incluye cls
   const draw = () => {
@@ -1670,7 +1688,7 @@ const ROLE = {lider:'👑 Líder', capitan:'⭐ Capitán', miembro:'Miembro'};
 let clanPoll = null, clanLast = 0;
 function updateClanBtn(){
   let b = $('#bClan');
-  if(!b){ b = document.createElement('button'); b.id = 'bClan'; b.className = 'clanbtn'; b.setAttribute('aria-label', 'Clan'); document.body.appendChild(b); b.onclick = () => showClan('miembros'); }
+  if(!b){ b = document.createElement('button'); b.id = 'bClan'; b.className = 'clanbtn'; b.setAttribute('aria-label', 'Clan'); document.body.appendChild(b); b.onclick = () => S.me ? showClan('miembros') : toast('Conectando… esperá un segundo'); }
   b.hidden = !!S.visitor;
   b.innerHTML = S.me && S.me.clan ? clanBadge(S.me.clan, 26) + `<span>${esc(S.me.clan.name)}</span>` : `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6Q15.6 4.9 19.6 5.8V11.4Q19.6 18 12 21.6Q4.4 18 4.4 11.4V5.8Q8.4 4.9 12 2.6Z"/><path d="M9 11.5l2 2 4-4"/></svg><span>Clan</span>`;
 }
@@ -1848,7 +1866,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04g`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04h`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -1992,10 +2010,10 @@ async function showHistory(){
 }
 
 $('#bGo').onclick = () => VIEW ? showDownload() : toggleWalk();
-$('#bMe').onclick = () => VIEW ? showWebProfile() : showProfile();
+$('#bMe').onclick = () => !S.me ? toast('Conectando… esperá un segundo') : VIEW ? showWebProfile() : showProfile();
 if(APP) APP.addListener('backButton', () => { if($('#sheet').classList.contains('open')) closeSheet(); else APP.minimizeApp(); });
 $('#bRank').onclick = () => showRanking('blocks');
-$('#bArmy').onclick = () => { if(S.visitor){ showDownload(); return; } showArmy(); };
+$('#bArmy').onclick = () => { if(S.visitor){ showDownload(); return; } if(!S.me) return toast('Conectando… esperá un segundo'); showArmy(); };
 if(VIEW) $('#bArmy').hidden = true;
 $('#bCenter').onclick = () => { S.freeUntil = 0; if(S.pos) map.setView(S.pos, 17); else status('Todavía no tengo tu ubicación'); };
 // Si movés o hacés zoom en el mapa con el dedo, deja de seguirte por 30 s (o hasta que toques "centrar")
