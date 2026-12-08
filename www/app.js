@@ -16,6 +16,7 @@ const STEPS = NATIVE ? CAP.registerPlugin('Steps') : null;   // contador de paso
 const CHTTP = NATIVE ? CAP.registerPlugin('CapacitorHttp') : null;   // HTTP nativo: sigue andando con la app en segundo plano
 const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
+const WEB_VERSION = '2026-12-08a';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -490,7 +491,7 @@ function adCards(title, n){
 /* ---------- estado ---------- */
 const store = DEMO ? new LocalStore() : new SupaStore();
 const S = {me:null, segs:new Map(), owners:new Map(), cover:new Map(), places:new Map(), opened:new Set(), pos:null, last:null, walking:false,
-  fetching:false, fetchCenter:null, nextFetch:0, pend:{m:0,steps:0}, session:null, cur:null, sim:false, simTarget:null, followed:false, wake:null,
+  fetching:false, fetchCenter:null, nextFetch:0, pend:{m:0,steps:0}, session:{m:0, steps:0, blocks:0, coins:0, xp0:0}, cur:null, sim:false, simTarget:null, followed:false, wake:null,
   day:today(), lvQueue:[], rate:1500, defs:new Map(), planting:null};
 S.ready = new Promise(res => { S.readyRes = res; });
 const T0 = Date.now();
@@ -933,6 +934,7 @@ function levelUp(L){
 const lvBlock = L => `<div class="lvup">${avatarSVG(S.me.avatar, S.me.color, L)}<div><b>Nivel ${L} · ${esc(titleOf(L))}</b>${itemAt(S.me.avatar, L) ? 'Desbloqueaste: ' + esc(itemAt(S.me.avatar, L)) : 'Tu leyenda sigue creciendo'}</div></div>`;
 
 async function toggleWalk(){
+  if(!S.walking && !(S.me && S.me.id)){ toast('Conectando… esperá un segundo y tocá de nuevo'); return; }
   S.walking = !S.walking;
   if(S.walking){
     S.cover.clear(); S.last = null; S.cur = null; S.session = {m:0, steps:0, blocks:0, coins:0, xp0:S.me.xp}; S.lvQueue = [];
@@ -1548,6 +1550,20 @@ function ribbonSVG(text, w){
   <text font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="${Math.min(24, Math.round(330 / Math.max(1, (text || '').length)))}" letter-spacing="1.5" fill="${OL}" text-anchor="middle"><textPath href="#rbt" startOffset="50%" textLength="${Math.min(196, (text || '').length * 12.5)}" lengthAdjust="spacingAndGlyphs">${text || ''}</textPath></text></svg>`;
 }
 
+/* ---------- aviso de versión nueva (solo app) ---------- */
+async function checkUpdate(){
+  if(!NATIVE || typeof CHTTP === 'undefined') return;
+  try{
+    const r = await CHTTP.request({method:'GET', url:CFG.WEB_URL + '/version.json?t=' + Date.now(), connectTimeout:10000, readTimeout:10000});
+    const v = (typeof r.data === 'string' ? JSON.parse(r.data) : r.data || {}).v;
+    if(!v || v <= WEB_VERSION || $('#updbar')) return;
+    const b = document.createElement('div'); b.id = 'updbar'; b.className = 'updbar';
+    b.innerHTML = `<span><b>Hay una versión nueva de Conquista</b>Trae mejoras y arreglos. Descargala e instalala encima: no perdés nada.</span><a href="${esc(APK_URL)}" target="_blank" rel="noopener">Actualizar</a><button aria-label="Cerrar">✕</button>`;
+    document.body.appendChild(b);
+    b.querySelector('button').onclick = () => b.remove();
+  }catch(e){ LOGF('versión: ' + e.message); }
+}
+
 /* ---------- guerra de clanes (Fase 3) ---------- */
 const MEDAL_NAME = {oro:'Oro', plata:'Plata', bronce:'Bronce'};
 const bastions = L.layerGroup().addTo(map);
@@ -1866,7 +1882,7 @@ async function showRecord(by, metric){
 
 function showDiag(){
   const lines = (window.__CQ_LOG || []).slice(-40);
-  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: 2026-12-04h`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
+  const env = [`Modo: ${NATIVE ? 'app Android' : VIEW ? 'web (solo mirar)' : 'web'}`, `Versión web: ${WEB_VERSION}`, `Online: ${navigator.onLine}`, `Ubicación: ${S.pos ? S.pos.map(n => n.toFixed(4)).join(', ') : 'sin datos'}`, `Cuadras cargadas: ${S.segs.size}`, `Jugador: ${S.me && S.me.id ? 'conectado' : 'no conectado'}`];
   openSheet(`<h2>Diagnóstico</h2><p class="note" style="margin-top:0">Si algo no funciona, sacale una captura a esta pantalla y mandásela a Linkshop.</p>
     <pre style="white-space:pre-wrap;font:12px/1.5 monospace;background:var(--asph2);padding:10px;border-radius:10px;color:var(--chalk)">${esc(env.join('\n'))}\n\n${esc(lines.length ? lines.join('\n') : 'Sin errores registrados.')}</pre>
     <button class="close" data-close>Cerrar</button>`);
@@ -2037,7 +2053,7 @@ map.on('drag zoomend', () => { if(S.freeUntil > Date.now()) S.freeUntil = Date.n
   if(!r){ S.visitor = true; r = {id:null, name:'Visitante', color:'#8a919c', avatar:{skin:0, hair:0}, xp:0, coins:0, total_m:0, total_steps:0, blocks_owned:0}; }
   S.me = {id:r.id, name:r.name, color:r.color, avatar:r.avatar || {}, xp:Number(r.xp)||0, coins:r.coins|0, locked:r.coins_locked|0,
     m:Number(r.total_m)||0, steps:Number(r.total_steps)||0, blocks:r.blocks_owned|0, photo:r.photo || null, instagram:r.instagram || '', igPublic:r.ig_public !== false, clan:r.clan || null};
-  S.readyRes(); updateClanBtn(); setTimeout(checkDuels, 2500); setTimeout(checkWar, 5000); loadMvps(); if(!warTimer) warTimer = setInterval(loadWar, 5*60e3); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
+  S.readyRes(); updateClanBtn(); setTimeout(checkDuels, 2500); setTimeout(checkUpdate, 8000); setTimeout(checkWar, 5000); loadMvps(); if(!warTimer) warTimer = setInterval(loadWar, 5*60e3); LOGF(`conectado a los ${((Date.now() - T0)/1000).toFixed(1)} s`);
   hud();
   store.subscribe(o => setOwner(o, true));
   loadProducts();
