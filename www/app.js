@@ -16,7 +16,7 @@ const STEPS = NATIVE ? CAP.registerPlugin('Steps') : null;   // contador de paso
 const CHTTP = NATIVE ? CAP.registerPlugin('CapacitorHttp') : null;   // HTTP nativo: sigue andando con la app en segundo plano
 const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
-const WEB_VERSION = '2026-12-09a';
+const WEB_VERSION = '2026-12-11a';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -476,13 +476,28 @@ class SupaStore{
   forget(){ try{ localStorage.removeItem('conquista_token'); }catch(e){} location.reload(); }
 }
 
-/* ---------- Entrenamiento (misma cuenta, linkshop.com.ar/entrenamiento) ---------- */
-// Desde la app se abre en el navegador y el código viaja en el # (no llega al servidor y Entrenamiento lo borra de la barra al entrar)
-function entUrl(){
-  const base = 'https://www.linkshop.com.ar/entrenamiento';
-  if(!NATIVE) return '/entrenamiento';
-  const t = store && store.t; return t && t.length >= 32 ? base + '#c=' + encodeURIComponent(t) : base;
+/* ---------- Entrenamiento (misma cuenta, misma app) ----------
+   En la app se abre como una capa sobre el mapa: Conquista sigue andando por debajo (caminata, GPS)
+   y Entrenamiento usa la misma cuenta porque comparte el almacenamiento de la app. En la web es un link normal. */
+function openEnt(){
+  if(!NATIVE){ location.href = '/entrenamiento/'; return; }
+  try{ closeSheet(); }catch(e){}
+  let o = document.getElementById('entOverlay');
+  if(!o){
+    o = document.createElement('div'); o.id = 'entOverlay';
+    o.style.cssText = 'position:fixed;inset:0;z-index:3000;display:flex;flex-direction:column;background:var(--asph)';
+    o.innerHTML = '<div style="display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:var(--asph);border-bottom:2px solid var(--sign)">'
+      + '<button id="entBack" style="min-height:40px;padding:0 14px;border-radius:10px;border:0;background:var(--sign);color:var(--asph);font:700 15px Barlow,system-ui,sans-serif">← Conquista</button>'
+      + '<b style="font:800 20px \'Barlow Condensed\',Barlow,sans-serif;color:var(--chalk)">💪 Entrenamiento</b></div>'
+      + '<iframe id="entFrame" src="/entrenamiento/index.html" title="Entrenamiento" allow="autoplay" style="flex:1;width:100%;border:0;background:#f4f3ef"></iframe>';
+    document.body.appendChild(o);
+    document.getElementById('entBack').onclick = closeEnt;
+  }
+  o.style.display = 'flex';
 }
+function closeEnt(){ const o = document.getElementById('entOverlay'); if(o) o.style.display = 'none'; }
+function entOpen(){ const o = document.getElementById('entOverlay'); return !!(o && o.style.display !== 'none'); }
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('#pent'); if(a && NATIVE){ e.preventDefault(); openEnt(); } });
 
 /* ---------- publicidad de Linkshop ---------- */
 const SHOP = (CFG.SHOP_URL || 'https://www.linkshop.com.ar').replace(/\/$/, '');
@@ -1123,7 +1138,7 @@ function showProfile(){
       ${S.me.coins >= CFG.COUPON_COINS ? '<button class="close" id="predeem" style="margin-top:10px">Pasar monedas a puntos Linkshop</button>' : ''}
       <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
     <button id="prec" class="close" style="margin-top:10px;background:var(--asph2);color:var(--chalk)">📅 Mi registro: pasos y km por día, mes y año</button>
-    <a class="close" href="${esc(entUrl())}" target="_blank" rel="noopener" style="display:block;box-sizing:border-box;margin-top:10px;text-align:center;text-decoration:none;background:var(--asph2);color:var(--chalk)">💪 Entrenamiento: mi rutina del gym</a>
+    <a class="close" id="pent" href="/entrenamiento/" style="display:block;box-sizing:border-box;margin-top:10px;text-align:center;text-decoration:none;background:var(--asph2);color:var(--chalk)">💪 Entrenamiento: mi rutina del gym</a>
     <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Sumás XP conquistando cuadras (+10, o +15 si se la ganás a otro), caminando (+20 por km) y abriendo cofres (+25).</p>
     <div class="lvup" style="margin-top:12px"><div style="flex:1"><b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {name:'Sin personaje'}).name)}</b>${esc((CLASSES[S.me.avatar && S.me.avatar.cls] || {skill:'Elegí tu personaje'}).skill)}</div><button id="pcls" style="min-height:44px;padding:0 14px">Cambiar</button></div>
@@ -1924,7 +1939,7 @@ function showWebProfile(){
       <div class="s" style="margin-top:6px">${S.me.coins >= CFG.COUPON_COINS ? `Podés pasar ${fmtN(Math.floor(S.me.coins/CFG.COUPON_COINS)*S.rate)} puntos a Linkshop desde la app.` : `Te faltan ${fmtN(CFG.COUPON_COINS - S.me.coins)} monedas para ganar ${fmtN(S.rate)} puntos Linkshop.`}</div>
       <button id="phist" style="min-height:40px;background:none;color:var(--sign);font-size:14px;padding:0;margin-top:6px">Ver mis canjes</button></div>
     <button id="prec" class="close" style="margin-top:10px;background:var(--asph2);color:var(--chalk)">📅 Mi registro: pasos y km por día, mes y año</button>
-    <a class="close" href="${esc(entUrl())}" target="_blank" rel="noopener" style="display:block;box-sizing:border-box;margin-top:10px;text-align:center;text-decoration:none;background:var(--asph2);color:var(--chalk)">💪 Entrenamiento: mi rutina del gym</a>
+    <a class="close" id="pent" href="/entrenamiento/" style="display:block;box-sizing:border-box;margin-top:10px;text-align:center;text-decoration:none;background:var(--asph2);color:var(--chalk)">💪 Entrenamiento: mi rutina del gym</a>
     <div class="unl">${itemsOf(S.me.avatar).slice(1).map((it,i) => `<span class="${L >= i+2 ? 'on' : ''}">Nv ${i+2}: ${esc(it)}</span>`).join('')}</div>
     <p class="note">Para caminar, editar tu avatar o canjear monedas, usá la app.</p>
     ${adCards('Equipate como tu avatar', 2)}
@@ -2037,7 +2052,7 @@ async function showHistory(){
 
 $('#bGo').onclick = () => VIEW ? showDownload() : toggleWalk();
 $('#bMe').onclick = () => !S.me ? toast('Conectando… esperá un segundo') : VIEW ? showWebProfile() : showProfile();
-if(APP) APP.addListener('backButton', () => { if($('#sheet').classList.contains('open')) closeSheet(); else APP.minimizeApp(); });
+if(APP) APP.addListener('backButton', () => { if(entOpen()) closeEnt(); else if($('#sheet').classList.contains('open')) closeSheet(); else APP.minimizeApp(); });
 $('#bRank').onclick = () => showRanking('blocks');
 $('#bArmy').onclick = () => { if(S.visitor){ showDownload(); return; } if(!S.me) return toast('Conectando… esperá un segundo'); showArmy(); };
 if(VIEW) $('#bArmy').hidden = true;
