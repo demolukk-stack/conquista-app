@@ -207,10 +207,10 @@ $('todayList').addEventListener('click',e=>{
   editId=null;renderAll();toast('Serie corregida.',[['Ok',null]]);return}
  const b=e.target.closest('[data-del]');if(!b)return;
  const d=hoy(),arr=S.days[d]||[],i=arr.findIndex(x=>x.id===b.dataset.del);if(i<0)return;
- lastDel={d,i,x:arr.splice(i,1)[0]};persistDay(d);renderAll();
+ lastDel={d,i,x:arr.splice(i,1)[0]};if(SBC)sbDel(d,lastDel.x.id);persistDay(d);renderAll();
  toast('Serie borrada.',[['Deshacer',undoDel]]);
 });
-function undoDel(){if(!lastDel)return;const {d,i,x}=lastDel;(S.days[d]=S.days[d]||[]).splice(i,0,x);persistDay(d);lastDel=null;renderAll()}
+function undoDel(){if(!lastDel)return;const {d,i,x}=lastDel;if(SBC)sbUndel(d,x.id);(S.days[d]=S.days[d]||[]).splice(i,0,x);persistDay(d);lastDel=null;renderAll()}
 
 /* ---------- progreso ---------- */
 const MET=[['max','Peso máx'],['rm','1RM estimado'],['vol','Volumen'],['reps','Repes']];
@@ -413,7 +413,7 @@ $('rutList').addEventListener('click',e=>{
  const card=b.closest('.rcard'),idx=S.rut.findIndex(x=>x.id===card.dataset.id),r=S.rut[idx];if(!r)return;
  const k=+b.dataset.k,act=b.dataset.act;
  if(act==='day'){const d=+b.dataset.d;r.dias=r.dias.includes(d)?r.dias.filter(x=>x!==d):[...r.dias,d].sort()}
- else if(act==='del'){S.rut.splice(idx,1);toast(`Borraste "${r.nombre}".`,[['Deshacer',()=>{S.rut.splice(idx,0,r);saveRut()}]])}
+ else if(act==='del'){S.rut.splice(idx,1);if(SBC){const pp=pend();pp.cleared=!S.rut.length;setPend(pp)}toast(`Borraste "${r.nombre}".`,[['Deshacer',()=>{S.rut.splice(idx,0,r);saveRut()}]])}
  else if(act==='addset'){const it=r.items[k];if(it&&it.sets.length<20){const l=it.sets[it.sets.length-1];it.sets.push({reps:l.reps,kg:l.kg})}}
  else if(act==='rmset'){const it=r.items[k];if(it&&it.sets.length>1)it.sets.splice(+b.dataset.s,1)}
  else if(act==='rm'){const it=r.items.splice(k,1)[0];toast(`Quitaste ${it.ex}.`,[['Deshacer',()=>{r.items.splice(k,0,it);saveRut()}]])}
@@ -626,40 +626,87 @@ const pend=()=>{try{const p=JSON.parse(localStorage.getItem(PK)||'null');return 
 const setPend=p=>{try{localStorage.setItem(PK,JSON.stringify(p))}catch(e){}};
 function sbSaveDay(d){const p=pend();if(!p.days.includes(d))p.days.push(d);setPend(p);flush()}
 function sbSaveCfg(){const p=pend();p.cfg=true;setPend(p);flush()}
-async function flush(){
- if(!SBT)return;if(flushing)return flushing;
- flushing=(async()=>{
-  let p=pend();
-  while(p.days.length||p.cfg){
-   try{
-    if(p.cfg){await rpc('ent_save_config',{p_token:SBT,p_ejercicios:S.ex,p_descanso:S.rest,p_rutina:S.rut});p=pend();p.cfg=false}
-    else{const d=p.days[0];await rpc('ent_save_day',{p_token:SBT,p_fecha:d,p_series:S.days[d]||[],p_sesiones:S.sess[d]||[]});p=pend();p.days=p.days.filter(x=>x!==d)}
-    setPend(p);setSync('Guardado en tu cuenta ✓');
-   }catch(e){setSync('Sin conexión: se guarda en este celular y se sube después');break}
-  }
- })();
- try{await flushing}finally{flushing=null}
+function sbDel(d,id){const p=pend();p.del=p.del||{};p.del[d]=p.del[d]||[];if(!p.del[d].includes(id))p.del[d].push(id);setPend(p)}
+function sbUndel(d,id){const p=pend();if(p.del&&p.del[d])p.del[d]=p.del[d].filter(x=>x!==id);setPend(p)}
+/* Sincronización: antes de guardar se trae lo último de la cuenta y se mezcla, y solo se sube
+   lo que cambió en este dispositivo. Así una pestaña vieja o un celular sin señal no pisa lo
+   que hiciste en otro lado. */
+const SNAP='repes-snap',J=x=>JSON.stringify(x);
+const getSnap=()=>{try{return JSON.parse(localStorage.getItem(SNAP)||'null')}catch(e){return null}};
+const setSnap=o=>{try{localStorage.setItem(SNAP,JSON.stringify(o))}catch(e){}};
+function mergeDay(cloud,local,del){
+ const out=[],seen=new Set(),dl=new Set(del||[]);
+ for(const x of local||[])if(x&&x.id&&!seen.has(x.id)){seen.add(x.id);out.push(x)}
+ for(const x of cloud||[])if(x&&x.id&&!seen.has(x.id)&&!dl.has(x.id)){seen.add(x.id);out.push(x)}
+ return out.sort((a,b)=>(a.t||0)-(b.t||0));
 }
-function clearLocal(){try{[LS,OWN,PK,SK].forEach(k=>localStorage.removeItem(k))}catch(e){}}
+function mergeSess(cloud,local){const m=new Map();for(const x of [...(cloud||[]),...(local||[])])if(x&&x.inicio)m.set(x.inicio,x);return [...m.values()].sort((a,b)=>a.inicio-b.inicio)}
+function reconcile(r){
+ const p=pend(),snap=getSnap(),c=r.config||null;
+ const cloud={ex:c&&Array.isArray(c.ejercicios)?c.ejercicios.filter(x=>typeof x==='string'):[],rest:c&&typeof c.descanso==='number'?c.descanso:90,rut:cleanRut(c&&c.rutina)};
+ if(p.cfg){
+  const ch=snap?{ex:J(S.ex)!==J(snap.ex),rest:S.rest!==snap.rest,rut:J(S.rut)!==J(snap.rut)}:{ex:true,rest:true,rut:true};
+  if(!ch.ex)S.ex=cloud.ex;if(!ch.rest)S.rest=cloud.rest;if(!ch.rut)S.rut=cloud.rut;
+  if(!S.rut.length&&cloud.rut.length&&!p.cleared)S.rut=cloud.rut;   // nunca vaciar una rutina guardada sin querer
+  if(J(S.ex)===J(cloud.ex)&&S.rest===cloud.rest&&J(S.rut)===J(cloud.rut)){p.cfg=false;setSnap({base:c&&c.updated_at,ex:cloud.ex,rest:cloud.rest,rut:cloud.rut})}
+ }else if(c&&!cloud.rut.length&&S.rut.length&&!p.cleared){
+  S.ex=cloud.ex;S.rest=cloud.rest;p.cfg=true;           // la cuenta perdió la rutina y este dispositivo la tiene: se recupera
+  setSnap({base:c.updated_at,ex:cloud.ex,rest:cloud.rest,rut:cloud.rut});
+ }else{
+  S.ex=cloud.ex;S.rest=cloud.rest;S.rut=cloud.rut;setSnap({base:c&&c.updated_at,ex:cloud.ex,rest:cloud.rest,rut:cloud.rut});
+ }
+ const cd={},cs={};for(const d of r.dias||[]){cd[d.fecha]=Array.isArray(d.series)?d.series:[];cs[d.fecha]=Array.isArray(d.sesiones)?d.sesiones:[]}
+ const days={},sess={};
+ for(const d of Object.keys(cd))days[d]=cd[d];
+ for(const d of Object.keys(cs))if(cs[d].length)sess[d]=cs[d];
+ for(const d of p.days){days[d]=mergeDay(cd[d],S.days[d],p.del&&p.del[d]);const ss=mergeSess(cs[d],S.sess[d]);if(ss.length)sess[d]=ss;else delete sess[d]}
+ S.days=days;S.sess=sess;setPend(p);
+}
+async function pushPending(){
+ let p=pend();
+ if(p.cfg){
+  const sent={ex:S.ex,rest:S.rest,rut:JSON.parse(J(S.rut))};
+  const t=await rpc('ent_save_config',{p_token:SBT,p_ejercicios:sent.ex,p_descanso:sent.rest,p_rutina:sent.rut});
+  setSnap({base:t,...sent});p=pend();
+  if(J(S.ex)===J(sent.ex)&&S.rest===sent.rest&&J(S.rut)===J(sent.rut)){p.cfg=false;p.cleared=false}
+  setPend(p);
+ }
+ for(const d of [...p.days]){
+  const sent={s:J(S.days[d]||[]),x:J(S.sess[d]||[])};
+  await rpc('ent_save_day',{p_token:SBT,p_fecha:d,p_series:S.days[d]||[],p_sesiones:S.sess[d]||[]});
+  p=pend();if(J(S.days[d]||[])===sent.s&&J(S.sess[d]||[])===sent.x){p.days=p.days.filter(x=>x!==d);if(p.del)delete p.del[d]}setPend(p);
+ }
+}
+let syncing=null,syncAgain=false;
+async function sync(first){
+ if(syncing){syncAgain=true;return syncing}
+ syncing=(async()=>{
+  do{
+   syncAgain=false;
+   const r=await rpc('ent_load',{p_token:SBT});
+   if(first){
+    SBP=r.player;first=false;
+    let owner=null;try{owner=localStorage.getItem(OWN)}catch(e){}
+    if(owner&&owner!==SBP.id){S.days={};S.sess={};S.ex=[];S.rut=[];setPend({days:[],cfg:false});try{localStorage.removeItem(SNAP)}catch(e){}}
+    else if(!r.config&&!(r.dias||[]).length){const localHas=Object.values(S.days).some(a=>a.length)||S.rut.length||S.ex.length;
+     if(localHas){const p=pend();p.days=[...new Set([...p.days,...Object.keys(S.days).filter(d=>S.days[d].length)])];p.cfg=true;setPend(p)}}
+    try{localStorage.setItem(OWN,SBP.id)}catch(e){}
+   }
+   reconcile(r);keepLocal();renderAll();
+   await pushPending();
+  }while(syncAgain);
+ })();
+ try{await syncing;setSync('Guardado en tu cuenta ✓')}
+ catch(e){setSync('Sin conexión: se guarda en este celular y se sube después');throw e}
+ finally{syncing=null}
+}
+function flush(){if(!SBT||!SBP)return;return sync(false).catch(()=>{})}
+function clearLocal(){try{[LS,OWN,PK,SK,SNAP].forEach(k=>localStorage.removeItem(k))}catch(e){}}
 async function sbLoad(){
  setSync('Sincronizando…');
- await flush();
- const r=await rpc('ent_load',{p_token:SBT});
- SBP=r.player;
- let owner=null;try{owner=localStorage.getItem(OWN)}catch(e){}
- const cloudEmpty=!r.config&&!(r.dias||[]).length;
- const localHas=Object.values(S.days).some(a=>a.length)||S.rut.length||S.ex.length;
- if(cloudEmpty&&localHas&&(!owner||owner===SBP.id)){
-  const p=pend();p.days=[...new Set([...p.days,...Object.keys(S.days).filter(d=>S.days[d].length)])];p.cfg=true;setPend(p);
- }else{
-  S.days={};S.sess={};
-  for(const d of r.dias||[]){if(Array.isArray(d.series))S.days[d.fecha]=d.series;if(Array.isArray(d.sesiones)&&d.sesiones.length)S.sess[d.fecha]=d.sesiones}
-  const c=r.config||{};S.ex=Array.isArray(c.ejercicios)?c.ejercicios.filter(x=>typeof x==='string'):[];S.rest=typeof c.descanso==='number'?c.descanso:90;S.rut=cleanRut(c.rutina);
- }
- try{localStorage.setItem(OWN,SBP.id)}catch(e){}
+ await sync(!SBP);
  keepLocal();renderAll();
  $('acctBtn').hidden=false;$('acctBtn').textContent=SBP.name||'Mi cuenta';
- await flush();setSync('Guardado en tu cuenta ✓');
 }
 function acctView(html){$('acctIn').innerHTML=html;$('acct').hidden=false;document.body.style.overflow='hidden'}
 function acctClose(){$('acct').hidden=true;document.body.style.overflow=''}
@@ -675,7 +722,7 @@ function showWelcome(msg){
   $('aNew').disabled=true;$('aMsg').textContent='Creando tu cuenta…';
   try{const t=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,'');
    await rpc('conquista_join',{p_token:t,p_name:name,p_color:'#e6261f'});
-   try{localStorage.setItem('conquista_token',t)}catch(e){}SBT=t;acctClose();await sbLoad();
+   try{localStorage.setItem('conquista_token',t)}catch(e){}SBT=t;SBP=null;acctClose();await sbLoad();
   }catch(e){$('aMsg').textContent='No se pudo crear la cuenta: '+e.message;$('aNew').disabled=false}
  };
  $('aUse').onclick=()=>useCode($('aCode').value,$('aMsg'),$('aUse'));
@@ -684,7 +731,7 @@ async function useCode(c,msgEl,btn){
  c=(c||'').trim();if(c.length<32){msgEl.textContent='Ese código no es válido.';return}
  btn.disabled=true;msgEl.textContent='Buscando tu cuenta…';
  try{await rpc('conquista_me',{p_token:c})}catch(e){msgEl.textContent='No encontramos una cuenta con ese código.';btn.disabled=false;return}
- if(c!==SBT){clearLocal();S={days:{},ex:[],rest:90,rut:[],sess:{}};ses=null}
+ if(c!==SBT){clearLocal();S={days:{},ex:[],rest:90,rut:[],sess:{}};ses=null}SBP=null;
  try{localStorage.setItem('conquista_token',c)}catch(e){}SBT=c;acctClose();
  try{await sbLoad()}catch(e){setSync('No se pudo cargar tu cuenta: '+e.message)}
 }
@@ -734,7 +781,9 @@ async function sbStart(){
   else setSync('Sin conexión: usando los datos guardados en este celular');
  }
  window.addEventListener('online',()=>{SBP?flush():sbLoad().catch(()=>{})});
- setInterval(()=>{const p=pend();if(p.days.length||p.cfg)flush()},60000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)(SBP?flush():sbLoad().catch(()=>{}))});
+ window.addEventListener('focus',()=>{if(SBP)flush()});
+ setInterval(()=>{if(!document.hidden)flush()},60000);
 }
 
 /* ---------- arranque ---------- */
