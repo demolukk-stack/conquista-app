@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12161C">
+<title>Torneo de Pádel en vivo · Linkshop</title>
+<meta name="description" content="Seguí en vivo el torneo americano de pádel auspiciado por Linkshop: canchas, cola de espera y tabla de posiciones.">
+<meta property="og:title" content="Torneo de Pádel en vivo · Linkshop">
+<meta property="og:description" content="Canchas, cola de espera y tabla de posiciones en tiempo real.">
+<meta property="og:image" content="https://linkshop.com.ar/banner-padel.webp">
+<link rel="icon" href="https://www.linkshop.com.ar/favicon-32.png">
+<link rel="apple-touch-icon" href="https://www.linkshop.com.ar/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/torneo/torneo.css">
+</head>
+<body>
+<div class="top">
+  <div class="stripe"></div>
+  <div class="wrap">
+    <div class="brand">
+      <a href="/"><img src="/torneo/logo.png" alt="Linkshop"></a>
+      <div class="ttl"><h1 id="title">Torneo de Pádel</h1><div class="sub" id="subtitle">Cargando…</div></div>
+    </div>
+    <div class="clock" id="clock" hidden><b id="clockMain">0:00</b><span id="clockSub"></span></div>
+  </div>
+  <div class="wrap">
+    <div class="tabs" id="tabs">
+      <button data-tab="juego" class="on">En juego</button>
+      <button data-tab="tabla">Posiciones</button>
+      <button data-tab="hist">Resultados</button>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <a class="promo" id="promo" href="/padel">
+    <div class="txt">
+      <b>Auspicia Linkshop 🎾</b>
+      <span>Palas, grips, pelotas y accesorios para tu próximo partido. Pedí online y coordinamos por WhatsApp.</span>
+      <span class="cta">Ver tienda de Pádel →</span>
+    </div>
+    <img src="/torneo/banner-padel.webp" alt="Tienda de pádel Linkshop">
+  </a>
+
+  <div id="none" class="card empty" hidden>
+    <h2 style="justify-content:center">No hay ningún torneo en juego ahora</h2>
+    <p>Cuando arranque el próximo americano vas a poder seguir acá las canchas y la tabla en vivo.</p>
+    <a class="btn" href="/padel">Mientras tanto, mirá la tienda de Pádel</a>
+  </div>
+
+  <section id="v-juego">
+    <div class="layout">
+      <div>
+        <div class="row between" style="margin-bottom:10px"><span class="muted" id="liveInfo"></span><span class="muted" id="updated"></span></div>
+        <div class="courts" id="courts"></div>
+      </div>
+      <div class="card queue">
+        <h2>Próximos en entrar <span class="tag" id="qCount">0</span></h2>
+        <div id="queue"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-tabla" hidden>
+    <div class="card">
+      <h2>Tabla de posiciones</h2>
+      <div class="tbl"><table id="standings"></table></div>
+      <p class="hint">Se ordena por % de victorias (ganados ÷ jugados). Si empatan: más partidos jugados, diferencia de games y games a favor. Pts: 1 por victoria · PJ: jugados · G/P: ganados y perdidos · Dif: diferencia de games · GF/GC: games a favor y en contra.</p>
+    </div>
+  </section>
+
+  <section id="v-hist" hidden>
+    <div class="card">
+      <h2>Resultados <span class="tag" id="hCount">0</span></h2>
+      <div id="hist"></div>
+    </div>
+  </section>
+
+  <div class="foot">Se actualiza solo cada pocos segundos · <a href="/">linkshop.com.ar</a></div>
+</main>
+
+<script src="/torneo/engine.js"></script>
+<script src="/torneo/api.js"></script>
+<script src="/torneo/public.js"></script>
+</body>
+</html>

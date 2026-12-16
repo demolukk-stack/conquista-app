@@ -16,7 +16,7 @@ const STEPS = NATIVE ? CAP.registerPlugin('Steps') : null;   // contador de paso
 const CHTTP = NATIVE ? CAP.registerPlugin('CapacitorHttp') : null;   // HTTP nativo: sigue andando con la app en segundo plano
 const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
-const WEB_VERSION = '2026-12-16a';
+const WEB_VERSION = '2026-12-16b';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -479,24 +479,46 @@ class SupaStore{
 /* ---------- Entrenamiento (misma cuenta, misma app) ----------
    En la app se abre como una capa sobre el mapa: Conquista sigue andando por debajo (caminata, GPS)
    y Entrenamiento usa la misma cuenta porque comparte el almacenamiento de la app. En la web es un link normal. */
-function openEnt(){
-  if(!NATIVE){ location.href = '/entrenamiento/'; return; }
+const PANELS = {
+  ent: { src: '/entrenamiento/index.html', title: '💪 Entrenamiento', bg: '#f4f3ef' },
+  tor: { src: '/torneo/index.html', title: '🎾 Torneo', bg: '#15171c' }
+};
+function openPanel(kind){
+  const P = PANELS[kind]; if(!P) return;
+  if(!NATIVE){ location.href = P.src.replace('index.html',''); return; }
   try{ closeSheet(); }catch(e){}
-  let o = document.getElementById('entOverlay');
+  closeEnt();
+  const id = kind === 'ent' ? 'entOverlay' : kind + 'Overlay';
+  let o = document.getElementById(id);
   if(!o){
-    o = document.createElement('div'); o.id = 'entOverlay';
+    o = document.createElement('div'); o.id = id; o.className = 'appPanel';
     o.style.cssText = 'position:fixed;inset:0;z-index:3000;display:flex;flex-direction:column;background:var(--asph)';
     o.innerHTML = '<div style="display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:var(--asph);border-bottom:2px solid var(--sign)">'
-      + '<button id="entBack" style="min-height:40px;padding:0 14px;border-radius:10px;border:0;background:var(--sign);color:var(--asph);font:700 15px Barlow,system-ui,sans-serif">⌂ Inicio</button>'
-      + '<b style="font:800 20px \'Barlow Condensed\',Barlow,sans-serif;color:var(--chalk)">💪 Entrenamiento</b></div>'
-      + '<iframe id="entFrame" src="/entrenamiento/index.html" title="Entrenamiento" allow="autoplay" style="flex:1;width:100%;border:0;background:#f4f3ef"></iframe>';
+      + '<button data-panel-home style="min-height:40px;padding:0 14px;border-radius:10px;border:0;background:var(--sign);color:var(--asph);font:700 15px Barlow,system-ui,sans-serif">⌂ Inicio</button>'
+      + '<b style="font:800 20px \'Barlow Condensed\',Barlow,sans-serif;color:var(--chalk)">' + P.title + '</b></div>'
+      + '<iframe src="' + P.src + '" title="' + P.title.replace(/^\S+\s/, '') + '" allow="autoplay" style="flex:1;width:100%;border:0;background:' + P.bg + '"></iframe>';
     document.body.appendChild(o);
-    document.getElementById('entBack').onclick = () => { closeEnt(); showHome(); };
+    o.querySelector('[data-panel-home]').onclick = () => { closeEnt(); showHome(); };
+    if(kind === 'ent') o.querySelector('iframe').id = 'entFrame';
+    if(kind === 'tor'){
+      // los links de la página del torneo ("/" o "/padel") van a la tienda, en el navegador
+      const f = o.querySelector('iframe');
+      f.addEventListener('load', () => { try{
+        f.contentDocument.addEventListener('click', e => {
+          const a = e.target.closest && e.target.closest('a[href]'); if(!a) return;
+          const u = new URL(a.getAttribute('href'), f.contentWindow.location.href);
+          if(u.origin === location.origin && u.pathname.startsWith('/torneo') && !a.target) return;
+          e.preventDefault();
+          window.open(u.origin === location.origin ? 'https://www.linkshop.com.ar' + u.pathname + u.search : u.href, '_blank');
+        }, true);
+      }catch(_){} });
+    }
   }
   o.style.display = 'flex';
 }
-function closeEnt(){ const o = document.getElementById('entOverlay'); if(o) o.style.display = 'none'; }
-function entOpen(){ const o = document.getElementById('entOverlay'); return !!(o && o.style.display !== 'none'); }
+function openEnt(){ openPanel('ent'); }
+function closeEnt(){ document.querySelectorAll('.appPanel').forEach(o => o.style.display = 'none'); }
+function entOpen(){ return [...document.querySelectorAll('.appPanel')].some(o => o.style.display !== 'none'); }
 document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('#pent'); if(a && NATIVE){ e.preventDefault(); openEnt(); } });
 
 /* ---------- Inicio de la app: Entrenamiento, Conquista y la tienda ---------- */
@@ -513,15 +535,27 @@ function showHome(){
       + '<span style="font:400 16px Barlow,system-ui,sans-serif;color:var(--mute)">¿A dónde vamos hoy?</span></div>'
       + card('ent','💪','ENTRENAMIENTO','Tu rutina, tus series y tu progreso','#d7262e')
       + card('cq','🗺️','CONQUISTA','Caminá y conquistá las cuadras de tu ciudad','var(--sign)')
+      + card('tor','🎾','TORNEO','Torneos de pádel de Linkshop','#2fb36a')
       + card('shop','🛍️','TIENDA','Linkshop: ropa deportiva y más · se abre en el navegador','#1f8fe0');
     document.body.appendChild(h);
     h.addEventListener('click', e => {
       const b = e.target.closest('[data-go]'); if(!b) return;
       if(b.dataset.go === 'ent'){ hideHome(); openEnt(); }
       else if(b.dataset.go === 'cq'){ hideHome(); }
+      else if(b.dataset.go === 'tor'){ hideHome(); openPanel('tor'); }
     });
   }
   h.style.display = 'flex';
+  homeLive();
+}
+// ¿hay un torneo en vivo? (mismo dato que usa el botón de la tienda)
+function homeLive(){
+  fetch(CFG.SUPABASE_URL + '/rest/v1/rpc/get_padel_public', { method:'POST', headers:{ apikey: CFG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + CFG.SUPABASE_ANON_KEY, 'Content-Type':'application/json' }, body:'{}' })
+    .then(r => r.ok ? r.json() : null).then(t => {
+      const sub = document.querySelector('#appHome [data-go="tor"] span span'); if(!sub) return;
+      const live = t && t.status === 'live';
+      sub.innerHTML = live ? '<b style="color:#ff5a4f">● En vivo:</b> Americano' : 'Torneos de pádel de Linkshop';
+    }).catch(() => {});
 }
 function hideHome(){ const h = document.getElementById('appHome'); if(h) h.style.display = 'none'; }
 function homeOpen(){ const h = document.getElementById('appHome'); return !!(h && h.style.display !== 'none'); }
