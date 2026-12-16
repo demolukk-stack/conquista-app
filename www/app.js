@@ -15,8 +15,26 @@ const APP = NATIVE ? CAP.registerPlugin('App') : null;
 const STEPS = NATIVE ? CAP.registerPlugin('Steps') : null;   // contador de pasos del celular (distingue trote de moto/auto)
 const CHTTP = NATIVE ? CAP.registerPlugin('CapacitorHttp') : null;   // HTTP nativo: sigue andando con la app en segundo plano
 const LOGF = m => { try{ window.__CQ_LOGF && window.__CQ_LOGF(m); }catch(e){} };
+// Entrenamiento (iframe, mismo origen) programa acá el aviso de fin de descanso:
+// es una notificación nativa, sale con el celular bloqueado y GloryFit u otra app del reloj la reenvía.
+const ENT_NID = 7101;
+let entChan = null;
+window.__entRest = async (at, body) => {
+  if(!LN) return false;
+  try{
+    let p = await LN.checkPermissions();
+    if(p.display !== 'granted') p = await LN.requestPermissions();
+    if(p.display !== 'granted') return false;
+    entChan = entChan || LN.createChannel({id:'ent-rest', name:'Fin del descanso', description:'Avisa cuando termina el descanso entre series (también al reloj)', importance:5, visibility:1, vibration:true}).catch(()=>{});
+    await entChan;
+    try{ await LN.cancel({notifications:[{id:ENT_NID}]}); }catch(e){}
+    await LN.schedule({notifications:[{id:ENT_NID, title:'¡DALE! 💪', body:String(body||'Terminó el descanso').slice(0,120), channelId:'ent-rest', autoCancel:true, schedule:{at:new Date(Math.max(Date.now()+1000, +at)), allowWhileIdle:true}}]});
+    return true;
+  }catch(e){ return false; }
+};
+window.__entRestCancel = () => { try{ LN && LN.cancel({notifications:[{id:ENT_NID}]}); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
-const WEB_VERSION = '2026-12-16b';
+const WEB_VERSION = '2026-12-16c';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];

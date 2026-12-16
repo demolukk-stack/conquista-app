@@ -174,15 +174,17 @@ const askedKg=new Set();
 let rT=null,rEnd=0,ac=null;
 function audio(){try{if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
 function beep(){try{if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.35)}catch(e){}}
+function restNotify(at,body){try{const p=window.parent;if(p!==window&&p.__entRest)p.__entRest(at,body)}catch(e){}}
+function restCancel(){try{const p=window.parent;if(p!==window&&p.__entRestCancel)p.__entRestCancel()}catch(e){}}
 function startRest(){
  clearInterval(rT);const s=S.rest;if(!s){$('rest').classList.remove('on');return}
- rEnd=Date.now()+s*1000;$('rest').classList.add('on');
+ rEnd=Date.now()+s*1000;$('rest').classList.add('on');restNotify(rEnd,'Terminó el descanso: a la próxima serie');
  const tick=()=>{const left=Math.max(0,rEnd-Date.now()),sec=Math.ceil(left/1000);
   $('restNum').textContent=Math.floor(sec/60)+':'+pad(sec%60);$('restBar').style.width=(left/(s*1000)*100)+'%';
   if(!left){clearInterval(rT);beep();try{navigator.vibrate&&navigator.vibrate([120,80,120])}catch(e){}$('restNum').textContent='¡Dale!';setTimeout(()=>$('rest').classList.remove('on'),4000)}};
  tick();rT=setInterval(tick,250);
 }
-$('skip').onclick=()=>{clearInterval(rT);$('rest').classList.remove('on')};
+$('skip').onclick=()=>{clearInterval(rT);restCancel();$('rest').classList.remove('on')};
 $('restSel').onchange=e=>{S.rest=+e.target.value;persistCfg()};
 
 /* ---------- hoy ---------- */
@@ -500,7 +502,7 @@ async function openSes(){
  $('ses').hidden=false;document.body.style.overflow='hidden';$('sesEnd').textContent='Terminar';renderSes();
  clearInterval(sesT);sesT=setInterval(tickSes,250);
 }
-function closeSes(){$('ses').hidden=true;document.body.style.overflow='';clearInterval(sesT);renderPlan()}
+function closeSes(){if(!ses||ses.phase!=='rest')restCancel();$('ses').hidden=true;document.body.style.overflow='';clearInterval(sesT);renderPlan()}
 const sItem=()=>ses.items[ses.i];
 function prevBox(ex,n){const pv=prevSession(ex);
  if(!pv)return '<div class="prev">Primera vez con este ejercicio: no hay una sesión anterior para comparar.</div>';
@@ -543,16 +545,16 @@ function renderSes(){
     <div class="fixrow"><button data-fx="k-" aria-label="2,5 kg menos">−</button><span class="num" id="fxK">${nf(last.kg,1)}</span><span>kg</span><button data-fx="k+" aria-label="2,5 kg más">+</button></div>
     <span class="small muted">¿Hiciste otra cosa? Corregilo acá; se guarda solo.</span></div>
    <div class="ses-time"><span class="muted">Descanso</span><span class="num" id="tRest">${mmss(ses.rDur)}</span></div>
-   <div class="ses-bar"><i id="rBar" style="width:100%"></i></div>
+   <div class="ses-bar"><i id="rBar" style="width:100%"></i></div>${INAPP?'<div class="small muted" style="text-align:center">📳 Cuando termine te llega «¡DALE!» al celular y al reloj, aunque bloquees la pantalla</div>':''}
    <div class="ses-ex">${BY[nx.ex]?`<img src="${esc(BY[nx.ex].img[0])}" alt="">`:''}<div><div class="small muted">Lo que sigue</div><b style="font-size:20px">${esc(nx.ex)}</b><div class="muted">Serie ${ses.s} de ${nx.sets.length} · ${setTxt(setAt(nx,ses.s))}</div></div></div>
    <div class="row"><button id="rMinus">−30 s</button><button id="rPlus">+30 s</button><button id="rSkip">Saltar descanso</button></div>`;
   B.querySelectorAll('.fixrow').forEach(r=>r.onclick=e=>{const b=e.target.closest('[data-fx]');if(!b)return;
    const f=b.dataset.fx;if(f==='r-')last.reps=Math.max(1,last.reps-1);if(f==='r+')last.reps=Math.min(200,last.reps+1);
    if(f==='k-')last.kg=kgN(last.kg-2.5);if(f==='k+')last.kg=kgN(last.kg+2.5);
    $('fxR').textContent=last.reps;$('fxK').textContent=nf(last.kg,1);fixLogged(last);});
-  $('rMinus').onclick=()=>{ses.rEnd-=30000;keepSes();tickSes()};
-  $('rPlus').onclick=()=>{ses.rEnd+=30000;keepSes();tickSes()};
-  $('rSkip').onclick=()=>{ses.phase='ready';keepSes();renderSes()};
+  $('rMinus').onclick=()=>{ses.rEnd-=30000;keepSes();restAt();tickSes()};
+  $('rPlus').onclick=()=>{ses.rEnd+=30000;keepSes();restAt();tickSes()};
+  $('rSkip').onclick=()=>{restCancel();ses.phase='ready';keepSes();renderSes()};
  }
  tickSes();
 }
@@ -570,8 +572,9 @@ function doneSet(){
  if(reps!==st.reps)st.reps=reps;
  if(ses.s<it.sets.length)ses.s++;else{ses.i++;ses.s=1}
  if(ses.i>=ses.items.length){finishSes();renderAll();return}
- ses.phase='rest';ses.rEnd=now+ses.rDur*1000;ses.beeped=false;keepSes();renderSes();renderAll();
+ ses.phase='rest';ses.rEnd=now+ses.rDur*1000;ses.beeped=false;keepSes();restAt();renderSes();renderAll();
 }
+function restAt(){const nx=sItem();restNotify(ses.rEnd,nx?'Sigue '+nx.ex+' · serie '+ses.s+' de '+nx.sets.length+' · '+setTxt(setAt(nx,ses.s)):'Terminó el descanso')}
 function tickSes(){
  if(!ses||$('ses').hidden)return;const now=Date.now();
  $('sesClock').textContent=mmss(((ses.phase==='done'?ses.end:now)-ses.start)/1000);
@@ -583,7 +586,7 @@ function tickSes(){
  }
 }
 function finishSes(){
- const end=Date.now();ses.end=end;ses.phase='done';
+ restCancel();const end=Date.now();ses.end=end;ses.phase='done';
  if(ses.log.length){(S.sess[ses.date]=S.sess[ses.date]||[]).push({rut:ses.name,inicio:ses.start,fin:end,dur:Math.round((end-ses.start)/1000),series:ses.log.length});persistDay(ses.date)}
  keepSes();renderSes();renderAll();$('sesEnd').textContent='Cerrar';
 }
