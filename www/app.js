@@ -28,13 +28,13 @@ window.__entRest = async (at, body) => {
     entChan = entChan || LN.createChannel({id:'ent-rest', name:'Fin del descanso', description:'Avisa cuando termina el descanso entre series (también al reloj)', importance:5, visibility:1, vibration:true}).catch(()=>{});
     await entChan;
     try{ await LN.cancel({notifications:[{id:ENT_NID}]}); }catch(e){}
-    await LN.schedule({notifications:[{id:ENT_NID, title:'¡DALE! 💪', body:String(body||'Terminó el descanso').slice(0,120), channelId:'ent-rest', autoCancel:true, schedule:{at:new Date(Math.max(Date.now()+1000, +at)), allowWhileIdle:true}}]});
+    await LN.schedule({notifications:[{id:ENT_NID, title:'DALE!', body:String(body||'Terminó el descanso').slice(0,120), channelId:'ent-rest', autoCancel:true, schedule:{at:new Date(Math.max(Date.now()+1000, +at)), allowWhileIdle:true}}]});
     return true;
   }catch(e){ return false; }
 };
 window.__entRestCancel = () => { try{ LN && LN.cancel({notifications:[{id:ENT_NID}]}); }catch(e){} };
 const APK_URL = CFG.APK_URL || '/conquista/conquista.apk';
-const WEB_VERSION = '2026-12-16c';
+const WEB_VERSION = '2026-12-17a';
 const WEB_URL = CFG.WEB_URL || 'https://www.linkshop.com.ar/conquista';
 const COLORS = ['#e6261f','#0a5cff','#ff8a00','#9b30ff','#00a3a3','#ff2d87','#2e7d32','#795548'];
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];

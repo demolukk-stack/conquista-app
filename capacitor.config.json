@@ -1,6 +1,6 @@
 {
   "appId": "ar.com.linkshop.conquista",
-  "appName": "Conquista",
+  "appName": "Linkshop",
   "webDir": "www",
   "android": {
     "useLegacyBridge": true

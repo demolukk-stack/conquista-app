@@ -178,7 +178,7 @@ function restNotify(at,body){try{const p=window.parent;if(p!==window&&p.__entRes
 function restCancel(){try{const p=window.parent;if(p!==window&&p.__entRestCancel)p.__entRestCancel()}catch(e){}}
 function startRest(){
  clearInterval(rT);const s=S.rest;if(!s){$('rest').classList.remove('on');return}
- rEnd=Date.now()+s*1000;$('rest').classList.add('on');restNotify(rEnd,'Terminó el descanso: a la próxima serie');
+ rEnd=Date.now()+s*1000;$('rest').classList.add('on');restNotify(rEnd,'Proxima serie - '+cur.ex);
  const tick=()=>{const left=Math.max(0,rEnd-Date.now()),sec=Math.ceil(left/1000);
   $('restNum').textContent=Math.floor(sec/60)+':'+pad(sec%60);$('restBar').style.width=(left/(s*1000)*100)+'%';
   if(!left){clearInterval(rT);beep();try{navigator.vibrate&&navigator.vibrate([120,80,120])}catch(e){}$('restNum').textContent='¡Dale!';setTimeout(()=>$('rest').classList.remove('on'),4000)}};
@@ -574,7 +574,7 @@ function doneSet(){
  if(ses.i>=ses.items.length){finishSes();renderAll();return}
  ses.phase='rest';ses.rEnd=now+ses.rDur*1000;ses.beeped=false;keepSes();restAt();renderSes();renderAll();
 }
-function restAt(){const nx=sItem();restNotify(ses.rEnd,nx?'Sigue '+nx.ex+' · serie '+ses.s+' de '+nx.sets.length+' · '+setTxt(setAt(nx,ses.s)):'Terminó el descanso')}
+function restAt(){const nx=sItem();if(!nx)return restNotify(ses.rEnd,'Termino el descanso');const st=setAt(nx,ses.s);restNotify(ses.rEnd,'Serie '+ses.s+' - '+nx.ex+(st.kg?' '+nf(st.kg,1)+' kg':'')+' x '+st.reps)}
 function tickSes(){
  if(!ses||$('ses').hidden)return;const now=Date.now();
  $('sesClock').textContent=mmss(((ses.phase==='done'?ses.end:now)-ses.start)/1000);
